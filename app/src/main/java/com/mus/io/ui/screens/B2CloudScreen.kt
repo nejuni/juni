@@ -20,7 +20,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.nejuni.juni.data.cloud.B2CloudRepository
 import com.nejuni.juni.data.model.Song
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun B2CloudScreen(onPlay: (Song) -> Unit, contentPadding: PaddingValues = PaddingValues()) {
@@ -74,7 +77,39 @@ fun B2CloudScreen(onPlay: (Song) -> Unit, contentPadding: PaddingValues = Paddin
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (prefix.isNotEmpty()) TextButton(onClick = { prefix = prefix.substringBeforeLast('/', "") + if ('/' in prefix.trimEnd('/')) "/" else "" }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null); Text("Up") }
                 Text(status, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                TextButton(enabled = !loading, onClick = { selected?.let { account -> scope.launch { loading = true; runCatching { B2CloudRepository.scan(context, account) }.onSuccess { status = "Indexed $it audio tracks" }.onFailure { status = it.message ?: "Scan failed" }; loading = false } } }) { Text(if (loading) "Working…" else "Scan") }
+                TextButton(enabled = !loading, onClick = {
+                    selected?.let { account ->
+                        scope.launch {
+                            loading = true
+                            try {
+                                val indexed = B2CloudRepository.scan(
+                                    context = context,
+                                    account = account,
+                                    onProgress = { message ->
+                                        withContext(Dispatchers.Main.immediate) { status = message }
+                                    },
+                                    onIndexed = {
+                                        val (updatedFolders, updatedSongs) = B2CloudRepository.browse(context, account, prefix)
+                                        withContext(Dispatchers.Main.immediate) {
+                                            folders = updatedFolders
+                                            songs = updatedSongs
+                                        }
+                                    },
+                                )
+                                val (updatedFolders, updatedSongs) = B2CloudRepository.browse(context, account, prefix)
+                                folders = updatedFolders
+                                songs = updatedSongs
+                                status = "Indexed $indexed audio tracks"
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (error: Exception) {
+                                status = error.message ?: "Scan failed"
+                            } finally {
+                                loading = false
+                            }
+                        }
+                    }
+                }) { Text(if (loading) "Scanning…" else "Scan") }
             }
             LazyColumn(Modifier.weight(1f)) {
                 items(folders, key = { "folder:$it" }) { folder -> ListItem(headlineContent = { Text(folder.removePrefix(prefix).trimEnd('/')) }, leadingContent = { Icon(Icons.Default.Folder, null) }, modifier = Modifier.clickable { prefix = folder }) }

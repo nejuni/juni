@@ -22,6 +22,9 @@ import javax.crypto.spec.SecretKeySpec
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -99,8 +102,14 @@ object B2CloudRepository {
         File(context.filesDir, "b2-artwork/$id").deleteRecursively()
     }
 
-    suspend fun scan(context: Context, account: B2Account, onProgress: (Int) -> Unit = {}): Int =
+    suspend fun scan(
+        context: Context,
+        account: B2Account,
+        onProgress: suspend (String) -> Unit = {},
+        onIndexed: suspend () -> Unit = {},
+    ): Int =
         withContext(Dispatchers.IO) {
+            onProgress("Connecting to Backblaze B2…")
             val session = authorize(account)
             val index = B2Index(context)
             val previous = index.tracks(account.id, "").associateBy { it.fileName }
@@ -122,24 +131,41 @@ object B2CloudRepository {
                     found += B2Track(account.id, name, size, uploaded, item.optString("contentType"), old?.artworkPath, old?.embeddedLyrics)
                 }
                 pages++
-                onProgress(found.size)
+                onProgress("Listing bucket files · ${found.size} audio tracks found")
                 val next = response.optString("nextFileName").takeIf { it.isNotBlank() && it != "null" }
                 if (next == null || files.length() == 0) break
                 start = next
             }
-            val enriched = found.mapIndexed { indexInList, track ->
-                if (track.artworkPath != null && !track.embeddedLyrics.isNullOrBlank()) {
-                    onProgress(indexInList + 1)
-                    track
-                } else {
-                    val result = extractEmbeddedMetadata(context, account, session, track)
-                    onProgress(indexInList + 1)
-                    result
+
+            // Make the remote library usable before reading embedded tags. A
+            // slow or interrupted metadata pass must not leave the bucket page
+            // blank until every audio object has been inspected.
+            index.replace(account.id, found)
+            onIndexed()
+
+            val enriched = ArrayList<B2Track>(found.size)
+            var completed = 0
+            onProgress("Reading artwork and lyrics · 0/${found.size}")
+            for (batch in found.chunked(METADATA_SCAN_CONCURRENCY)) {
+                val results = coroutineScope {
+                    batch.map { track ->
+                        async {
+                            val result = if (track.artworkPath != null && !track.embeddedLyrics.isNullOrBlank()) {
+                                track
+                            } else {
+                                extractEmbeddedMetadata(context, account, session, track)
+                            }
+                            index.updateMetadata(account.id, track.fileName, result.artworkPath, result.embeddedLyrics)
+                            result
+                        }
+                    }.awaitAll()
                 }
+                enriched += results
+                completed += results.size
+                onProgress("Reading artwork and lyrics · $completed/${found.size}")
             }
             val retainedPaths = enriched.mapNotNull { it.artworkPath }.toSet()
             previous.values.mapNotNull { it.artworkPath }.filterNot { it in retainedPaths }.forEach { File(it).delete() }
-            index.replace(account.id, enriched)
             Log.i(TAG, "Indexed ${found.size} audio paths in ${pages.coerceAtLeast(1)} B2 pages")
             found.size
         }
@@ -352,6 +378,7 @@ object B2CloudRepository {
     }
 
     private const val MAX_EMBEDDED_ART_BYTES = 20 * 1024 * 1024
+    private const val METADATA_SCAN_CONCURRENCY = 4
     private const val INITIAL_TAG_RANGE_BYTES = 256 * 1024
     private const val MAX_TAG_RANGE_BYTES = 8 * 1024 * 1024
     private const val MAX_TAIL_RANGE_BYTES = 1024 * 1024
