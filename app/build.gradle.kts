@@ -22,6 +22,9 @@ val localProps = Properties().apply {
     val file = rootProject.file("local.properties")
     if (file.exists()) file.inputStream().use { load(it) }
 }
+val lastFmApiKey = localProps.getProperty("LASTFM_API_KEY") ?: System.getenv("LASTFM_API_KEY") ?: ""
+val lastFmSecret = localProps.getProperty("LASTFM_SECRET") ?: System.getenv("LASTFM_SECRET") ?: ""
+fun String.asBuildConfigString() = replace("\\", "\\\\").replace("\"", "\\\"")
 // See the root build.gradle.kts for the phone app version.
 val betaSuffix = rootProject.extra["juniBetaSuffix"] as String
 val supportedApkAbis = listOf("arm64-v8a", "armeabi-v7a")
@@ -47,6 +50,9 @@ android {
         targetSdk = 36
         versionCode = rootProject.extra["juniVersionCode"] as Int
         versionName = rootProject.extra["juniVersionName"] as String
+
+        buildConfigField("String", "LASTFM_API_KEY", "\"${lastFmApiKey.asBuildConfigString()}\"")
+        buildConfigField("String", "LASTFM_SECRET", "\"${lastFmSecret.asBuildConfigString()}\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -206,6 +212,12 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
 
+    // Last.fm API client and signed form serialization.
+    implementation("io.ktor:ktor-client-core:3.5.2")
+    implementation("io.ktor:ktor-client-okhttp:3.5.2")
+    implementation("io.ktor:ktor-client-content-negotiation:3.5.2")
+    implementation("io.ktor:ktor-serialization-kotlinx-json:3.5.2")
+
     // ---- Media playback: Media3 / ExoPlayer ----
     implementation("androidx.media3:media3-exoplayer:1.11.0")
     implementation("androidx.media3:media3-session:1.11.0")
@@ -220,6 +232,7 @@ dependencies {
     // FFmpeg line with an AC-4 decoder) by native/ffmpeg/build.sh. It needs
     // media3-decoder, which media3-exoplayer already brings.
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-guava:1.9.0")
+    implementation("androidx.work:work-runtime-ktx:2.10.1")
 
     // ---- Images: Coil 3 + Palette (dominant colors for the mesh gradient) ----
     implementation("io.coil-kt.coil3:coil-compose:3.0.4")

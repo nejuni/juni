@@ -1,5 +1,7 @@
 package com.nejuni.juni.ui.screens
 
+import androidx.compose.material.icons.outlined.Cloud
+
 import com.nejuni.juni.ui.icons.SfIcons
 import android.content.Context
 import androidx.annotation.StringRes
@@ -14,6 +16,7 @@ import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -88,6 +91,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.SliderDefaults
 import com.nejuni.juni.ui.components.IosSwitch
 import androidx.compose.material3.Text
@@ -207,6 +211,7 @@ fun SettingsScreen(
     onOpenSection: (SettingsCategory) -> Unit = {},
     /** Opens a choice with more options than its row can show, as a page. */
     onOpenChoice: (SettingsChoiceKind) -> Unit = {},
+    onLastFmSettings: () -> Unit = {},
 ) {
     val context = LocalContext.current
 
@@ -382,6 +387,7 @@ fun SettingsScreen(
         SettingsCategory.APPEARANCE,
         SettingsCategory.PERFORMANCE,
         SettingsCategory.LOCAL_MUSIC,
+        SettingsCategory.CLOUD,
         SettingsCategory.YOUR_DATA,
         SettingsCategory.MISCELLANEOUS,
         SettingsCategory.LANGUAGE,
@@ -1046,6 +1052,10 @@ fun SettingsScreen(
         // No footer: it only restated the stop-on-close row's own subtitle,
         // which sits four rows above it and says the same thing in fewer words.
         if (shows(SettingsCategory.MISCELLANEOUS)) SearchableSettingsGroup(search, header = stringResource(R.string.miscellaneous)) {
+            val lastFmTitle = stringResource(R.string.lastfm_settings)
+            row(lastFmTitle, "scrobble", "last.fm", "account") {
+                SettingsRow(icon = SfIcons.History, title = lastFmTitle, subtitle = "Send played tracks to your Last.fm account", onClick = onLastFmSettings)
+            }
             // Temporary: launch timings for the slow-start investigation. Share
             // sends the trace through the same FileProvider the Replay poster
             // uses. Remove this row and StartupTrace once the hot spot is found.
@@ -1949,6 +1959,7 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
     APPEARANCE(R.string.appearance),
     PERFORMANCE(R.string.performance),
     LOCAL_MUSIC(R.string.local_music),
+    CLOUD(R.string.cloud),
     STORAGE(R.string.storage),
     YOUR_DATA(R.string.your_data),
     MISCELLANEOUS(R.string.miscellaneous),
@@ -1961,6 +1972,7 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
             APPEARANCE -> SfIcons.Appearance
             PERFORMANCE -> SfIcons.Performance
             LOCAL_MUSIC -> SfIcons.LibraryMusic
+            CLOUD -> Icons.Outlined.Cloud
             STORAGE -> SfIcons.Storage
             YOUR_DATA -> SfIcons.YourData
             MISCELLANEOUS -> SfIcons.Miscellaneous
@@ -1977,14 +1989,36 @@ enum class SettingsChoiceKind(@param:StringRes val title: Int) {
 /** The main page's list of categories: a glyph and a name each, and a chevron into it. */
 @Composable
 private fun SettingsCategoryList(onOpen: (SettingsCategory) -> Unit, retained: Set<SettingsCategory>) {
-    SettingsGroup {
-        SettingsCategory.entries.filter { it in retained }.forEachIndexed { index, category ->
-            if (index > 0) RowDivider()
-            SettingsRow(
-                icon = category.icon,
-                title = stringResource(category.title),
-                onClick = { onOpen(category) },
-            )
+    val cards = listOf(
+        Triple(SettingsCategory.PLAYBACK, "Listening", "Gapless, EQ"),
+        Triple(SettingsCategory.APPEARANCE, "Look & Feel", "Theme, glass"),
+        Triple(SettingsCategory.PERFORMANCE, "Boost", "Cache, battery"),
+        Triple(SettingsCategory.LOCAL_MUSIC, "On Device", "Folders, tags"),
+        Triple(SettingsCategory.CLOUD, "Cloud", "Accounts, sync"),
+        Triple(SettingsCategory.YOUR_DATA, "Vault", "Backup, reset"),
+        Triple(SettingsCategory.MISCELLANEOUS, "Extras", "Updates, about"),
+        Triple(SettingsCategory.LANGUAGE, "Languages", "App language"),
+    ).filter { it.first in retained }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        cards.chunked(2).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                row.forEach { (category, title, subtitle) ->
+                    val bright = category == SettingsCategory.LOCAL_MUSIC || category == SettingsCategory.CLOUD
+                    Surface(
+                        modifier = Modifier.weight(1f).heightIn(min = 118.dp).clickable { onOpen(category) },
+                        shape = RoundedCornerShape(28.dp),
+                        color = if (bright) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .35f)),
+                    ) {
+                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Icon(category.icon, null, tint = if (bright) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(26.dp))
+                            Text(title, color = if (bright) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text(subtitle, color = (if (bright) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface).copy(alpha = .68f), style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                        }
+                    }
+                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
         }
     }
 }

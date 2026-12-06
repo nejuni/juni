@@ -9,16 +9,16 @@ This is the current map for future maintenance. Update this file and the relevan
 - `sharedUi/`: Compose player and shared screens/resources.
 - `native/`: C/C++ DSP, audio, DSD, analyzer, and loop-mix implementations and their build scripts.
 - `build-support/composeResources/`: plain-file source mirror used by CI to materialize Compose resources before Gradle.
-- `.github/workflows/android.yml`: version resolution, signing setup, release APK build, artifact upload, and tag-triggered GitHub release.
+- `.github/workflows/android.yml`: version resolution, signing setup, release APK build, three separately named ABI APK artifacts, and tag-triggered GitHub release.
 - `docs/`: practical guides for building, architecture, feature work, debugging, queue performance, and offline/privacy boundaries.
 
 ## Important current behavior
 
 - App label: Juni. Production application ID: `com.nejuni.juni`; dev variant uses `com.nejuni.juni.dev`.
-- The Android manifest removes `INTERNET` and `ACCESS_NETWORK_STATE` from the merged manifest. Library access and playback are local; folder access uses Android's Storage Access Framework. Embedded lyrics are read from local media.
+- The Android manifest requests `INTERNET` for user-configured Backblaze B2 streaming and optional Last.fm scrobbling. Local library access and local playback remain on-device; folder access uses Android's Storage Access Framework. Embedded lyrics are read from local media and, for B2 tracks, via bounded HTTP byte ranges.
 - The queue uses bounded preparation and batched edits to avoid eagerly creating work for every queued item.
 - Settings can export the library as an M3U playlist. M3U entries may contain device-specific URIs/paths; portability depends on the player receiving the same storage access.
-- Last.fm, online lyric lookup, translation/romanization, and remote Replay enrichment are not part of the offline app. The regular crossfade is retained; Automix, its settings, analysis pipeline, ONNX models, and loop-mix DSP were removed. The player progress bar shows only playback progress/loading; it no longer carries Automix markers or a “Mixing” caption. `PlaybackService.SessionPlayer` publishes queue-item metadata to Android system controls and ignores extractor-updated aggregate metadata so embedded lyric tags cannot become an OEM lyrics panel; in-app lyrics are still read directly from the audio URI.
+- Last.fm is optional and uses build-time `LASTFM_API_KEY` / `LASTFM_SECRET` plus an Android-Keystore-encrypted user session. Qualified listens are committed to an account-bound persistent outbox, then delivered/retried by WorkManager when a network is connected; sign-out clears pending events. B2 credentials are encrypted at rest, multi-bucket paths and embedded lyrics are cached in `b2_library.db`, cover art is cached under app-private files, and audio is streamed rather than copied into the local library. B2 scans publish the path index before metadata extraction, extract artwork and lyrics four tracks at a time, persist each result as it completes, and show listing/tag progress. Starting playback from a B2 track cancels the remaining metadata reads so streaming gets the connection; a later scan can fill in metadata that was not extracted. CI uploads each ABI APK as a direct, non-zipped artifact using `archive: false`. B2 libraries should be rescanned once after metadata changes. The regular crossfade is retained; Automix, its settings, analysis pipeline, ONNX models, and loop-mix DSP were removed. The player progress bar shows only playback progress/loading; it no longer carries Automix markers or a “Mixing” caption. `PlaybackService.SessionPlayer` publishes queue-item metadata to Android system controls and ignores extractor-updated aggregate metadata so embedded lyric tags cannot become an OEM lyrics panel; in-app lyrics remain in the player.
 - Settings > Miscellaneous > Share startup trace exports launch/playback milestones and the last uncaught exception stack trace. `StartupTrace` retains the crash report across process restarts and includes it in the next export, which helps diagnose playback-start failures even though a crashed process cannot open Settings.
 - CI release tags use `vMAJOR.MINOR.PATCH`; the workflow derives the Settings version and Android version code. See `docs/01-repository-build-and-release.md` before changing this logic.
 
@@ -51,4 +51,5 @@ Debug builds both dev and prod flavors. Release artifacts land under `app/build/
 - [Bug hunting and verification](docs/04-bug-hunting-and-verification.md)
 - [Performance and queue](docs/05-performance-and-queue.md)
 - [Offline media and privacy](docs/06-offline-media-and-privacy.md)
+- [Private B2 cloud streaming and Last.fm](docs/08-private-cloud-and-lastfm.md)
 - [Automix removal and crossfade](docs/07-automix-removal.md)

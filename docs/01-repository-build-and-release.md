@@ -20,7 +20,7 @@ When preparing a source ZIP for sharing, always exclude `.cxx` directories, alon
 
 ## GitHub Actions
 
-`.github/workflows/android.yml` runs on `main` pushes, pull requests, `v*` tags, and manual dispatch. It materializes Compose resources from `build-support/composeResources`, installs Temurin JDK 17, derives app version metadata, restores the release key when configured, builds `assembleProdRelease`, uploads APK artifacts, and creates a GitHub Release only for a supplied/pushed tag.
+`.github/workflows/android.yml` runs on `main` pushes, pull requests, `v*` tags, and manual dispatch. It materializes Compose resources from `build-support/composeResources`, installs Temurin JDK 17, derives app version metadata, restores the release key when configured, builds `assembleProdRelease`, uploads three separately named artifacts (arm64-v8a, armeabi-v7a, universal), and creates a GitHub Release with three separate APK assets only for a supplied/pushed tag. GitHub's workflow-artifact download may wrap each artifact in a ZIP; the Release assets themselves are APK files.
 
 Use strict `vMAJOR.MINOR.PATCH` tags. Version name removes the leading `v`. Version code is `1,000,000 + MAJOR*1,000,000 + MINOR*1,000 + PATCH`, subject to Android's range checks. Untagged builds use the root Gradle defaults and the `-dev` suffix/default development code.
 
@@ -31,6 +31,6 @@ git tag v1.0.0
 git push origin v1.0.0
 ```
 
-CI release signing uses repository secrets `RELEASE_KEYSTORE_BASE64`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, and `RELEASE_KEY_PASSWORD`. Keep the keystore and credentials private. A tagged release fails if the key is unavailable; branch/PR builds can use the debug key. The workflow does not use Last.fm credentials.
+CI release signing uses repository secrets `RELEASE_KEYSTORE_BASE64`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, and `RELEASE_KEY_PASSWORD`. Keep the keystore and credentials private. A tagged release fails if the key is unavailable; branch/PR builds can use the debug key. The workflow also passes `LASTFM_API_KEY` and `LASTFM_SECRET` repository secrets to Gradle BuildConfig; neither value is written into source files or APK assets.
 
 When editing CI, update this guide and `CODEBASE_GUIDE.md`; verify that tag builds set the Settings version and that untagged builds remain build-only.

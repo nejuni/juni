@@ -18,6 +18,7 @@ import coil3.request.crossfade
 import coil3.svg.SvgDecoder
 import com.nejuni.juni.data.DebugLog
 import com.nejuni.juni.data.StartupTrace
+import com.nejuni.juni.data.scrobbling.LastFmScrobbleQueue
 import com.nejuni.juni.ui.player.AndroidPlayerHost
 import com.nejuni.juni.ui.player.PlayerPlatform
 import com.nejuni.juni.playback.LastPlayed
@@ -35,6 +36,7 @@ class JuniApplication : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         StartupTrace.init(this)
+        LastFmScrobbleQueue.schedule(this)
         StartupTrace.log("app", "onCreate")
         // The player is drawn by the shared UI module; this is what it reads
         // underneath — settings, the Canvas decoder, outputs.

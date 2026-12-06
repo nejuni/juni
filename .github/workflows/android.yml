@@ -139,6 +139,9 @@ jobs:
           fi
 
       - name: Build all APKs (arm64-v8a, armeabi-v7a, universal)
+        env:
+          LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
         run: ./gradlew --no-daemon "-PapkAbis=arm64-v8a,armeabi-v7a" "-PjuniVersionName=${{ steps.version.outputs.name }}" "-PjuniVersionCode=${{ steps.version.outputs.code }}" assembleProdRelease
 
       - name: Collect release APKs
@@ -154,11 +157,25 @@ jobs:
           done
           ls -l dist
 
-      - name: Upload APK artifacts
+      - name: Upload arm64 APK
         uses: actions/upload-artifact@v7
         with:
-          name: Juni-v${{ steps.version.outputs.name }}-apks
-          path: dist/*.apk
+          path: dist/Juni-v${{ steps.version.outputs.name }}-arm64-v8a.apk
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload armeabi-v7a APK
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/Juni-v${{ steps.version.outputs.name }}-armeabi-v7a.apk
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload universal APK
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/Juni-v${{ steps.version.outputs.name }}-universal.apk
+          archive: false
           if-no-files-found: error
 
       # Publishes only when a tag was pushed or supplied. The three APKs are
