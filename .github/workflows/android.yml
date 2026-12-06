@@ -177,7 +177,6 @@ jobs:
           name: Juni-v${{ steps.version.outputs.name }}-universal
           path: dist/Juni-v${{ steps.version.outputs.name }}-universal.apk
           if-no-files-found: error
-          if-no-files-found: error
 
       # Publishes only when a tag was pushed or supplied. The three APKs are
       # attached to the Release; GitHub's generated notes list the commits since
