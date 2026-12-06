@@ -1,9 +1,7 @@
 
 # Juni
 
-Juni is an offline music player for Android. It plays the music that is already on your phone, and reads the song details, cover art and lyrics saved inside your files.
-
-Juni does not ask for internet or network permissions.
+Juni is a music player for Android. It plays local music and can optionally stream audio from your private Backblaze B2 buckets. Song details, cover art and lyrics saved in local files are read on-device.
 
 It is a community fork of BitChord, which means it is built on top of that project. The original authors keep the credit for their code. Sharavan Kumar maintains the changes and additions made in Juni.
 
@@ -17,11 +15,19 @@ It is a community fork of BitChord, which means it is built on top of that proje
 - Use Android Auto and home screen widgets
 - Use USB audio, bit-perfect output, DSD and audio effects, if your device supports them
 
-## What works offline
+## Local playback and optional network features
 
-Playing music, scanning your library, showing lyrics saved in your files and keeping your listening stats all work without internet.
+Local playback, library scanning, embedded lyrics, and local listening history work without internet. Network access is used only when you connect a B2 bucket for remote streaming or sign in to Last.fm for scrobbling.
 
-The offline app does not include online streaming, online lyric search, translation or romanization (writing lyrics in English letters), Canvas or Last.fm.
+Juni does not search lyrics online, translate or romanize lyrics, or download B2 audio into the phone's library. B2 tracks are indexed by path and streamed when played. Last.fm is optional.
+
+## Private Backblaze B2
+
+Add a bucket-scoped, read-only B2 application key with `listFiles` and `readFiles` capabilities. Juni stores the credentials encrypted using Android Keystore, indexes file paths and metadata in a private SQLite database, and streams audio from B2. Multiple buckets remain separate and nested folders are browsable. B2 account export/import is encrypted with a password chosen by the user; that password is not recoverable.
+
+## Last.fm build configuration
+
+Set the GitHub Actions repository secrets `LASTFM_API_KEY` and `LASTFM_SECRET` to enable Last.fm sign-in in release builds. For local builds, put the same properties in the ignored `local.properties` file. User session keys are encrypted on-device.
 
 ## App details
 

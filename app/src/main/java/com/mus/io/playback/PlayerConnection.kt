@@ -378,6 +378,8 @@ fun MediaItem.toSong() = Song(
         ?.let { runCatching { PlaybackSourceType.valueOf(it) }.getOrNull() },
     playbackSourceId = mediaMetadata.extras?.getString(EXTRA_PLAYBACK_SOURCE_ID),
     localUri = mediaMetadata.extras?.getString(EXTRA_LOCAL_URI),
+    remoteUri = mediaMetadata.extras?.getString(EXTRA_REMOTE_URI)
+        ?: localConfiguration?.uri?.toString()?.takeIf { it.startsWith("https://") || it.startsWith("http://") },
     localPath = mediaMetadata.extras?.getString(EXTRA_LOCAL_PATH),
 )
 
@@ -456,6 +458,7 @@ private const val EXTRA_SET_VIDEO_ID = "juni.setVideoId"
 
 /** @see Song.localUri */
 internal const val EXTRA_LOCAL_URI = "juni.localUri"
+internal const val EXTRA_REMOTE_URI = "juni.remoteUri"
 
 /** @see Song.localPath */
 internal const val EXTRA_LOCAL_PATH = "juni.localPath"
@@ -527,7 +530,7 @@ fun Song.toMediaItem(): MediaItem {
     // has no bytes behind it, and is left without a URI so the player says so
     // rather than being handed an address that never existed.
     val offlineUri = localUri
-    val uriString = localUri
+    val uriString = remoteUri ?: localUri
         ?: videoId.takeIf { it.startsWith("content://") || it.startsWith("file://") }
     return MediaItem.Builder()
         .setMediaId(videoId)
@@ -575,7 +578,7 @@ fun Song.toMediaItem(): MediaItem {
             // depends on.
             .apply {
                 if (queueTier != QueueTier.CONTEXT || queueEntryId != null || fromAutoplay ||
-                    offlineUri != null || durationText != null ||
+                    offlineUri != null || remoteUri != null || durationText != null ||
                     artistId != null || albumId != null || setVideoId != null ||
                     isExplicit != null || isVideo || isVideoOrigin || radioName != null ||
                     sourceQuality != null ||
@@ -591,6 +594,7 @@ fun Song.toMediaItem(): MediaItem {
                             EXTRA_PLAYBACK_SOURCE_TYPE to playbackSourceType?.name,
                             EXTRA_PLAYBACK_SOURCE_ID to playbackSourceId,
                             EXTRA_LOCAL_URI to offlineUri,
+                            EXTRA_REMOTE_URI to remoteUri,
                             EXTRA_LOCAL_PATH to localPath,
                             EXTRA_DURATION to durationText,
                             EXTRA_ARTIST_ID to artistId,

@@ -80,6 +80,8 @@ data class Song(
      * Explicit content or file URI for local device tracks or downloaded audio.
      */
     val localUri: String? = null,
+    /** A remote, authenticated stream URL. Used by cloud providers; never a local file. */
+    val remoteUri: String? = null,
     /** A premium rendition marker recorded by bit for its Downloads list. */
     val downloadFormat: String? = null,
     /**

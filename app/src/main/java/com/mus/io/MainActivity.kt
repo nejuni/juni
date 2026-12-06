@@ -101,6 +101,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nejuni.juni.data.LocalMediaRepository
+import com.nejuni.juni.data.localplaylist.LocalPlaylistStore
+import com.nejuni.juni.data.cloud.B2CloudRepository
 import com.nejuni.juni.data.StartupTrace
 import com.nejuni.juni.data.NerdStats
 import com.nejuni.juni.data.TrackLog
@@ -126,6 +128,10 @@ import com.nejuni.juni.ui.screens.EqualizerPresetPage
 import com.nejuni.juni.ui.screens.SettingsChoicePage
 import com.nejuni.juni.ui.screens.EqualizerScreen
 import com.nejuni.juni.ui.screens.HistoryScreen
+import com.nejuni.juni.ui.screens.JuniHomeScreen
+import com.nejuni.juni.ui.screens.B2CloudScreen
+import com.nejuni.juni.ui.screens.LastFmSettingsScreen
+import com.nejuni.juni.ui.screens.SettingsCategory
 import com.nejuni.juni.ui.screens.SettingsScreen
 import com.nejuni.juni.playback.LinkRequest
 import com.nejuni.juni.playback.MusicLink
@@ -838,9 +844,6 @@ private fun juniApp(
     val historyLabel = stringResource(R.string.history)
     val queueLabel = stringResource(R.string.queue)
     val openedFileLabel = stringResource(R.string.opened_file)
-    val tabs = remember(libraryLabel) {
-        listOf(BottomTab(libraryLabel, JuniIcons.TabLibrary))
-    }
     val localMusicRootOpen = detailStack.any { it.browseId == "local:all" }
     val localMusicState = if (localMusicRootOpen) {
         localFolderStates.getOrPut("local:all") { LocalFolderState() }
@@ -860,9 +863,9 @@ private fun juniApp(
             BottomTab(foldersLabel, SfIcons.Folder),
         )
     }
-    val bottomTabs = if (localMusicState != null) localMusicTabs else tabs
+    val bottomTabs = localMusicTabs
     val bottomSelectedIndex = when {
-        localMusicState == null -> selectedTab
+        localMusicState == null -> 0
         localSearchOpen -> 2
         localMusicState.tab == LocalFolderTab.SONGS -> 0
         localMusicState.tab == LocalFolderTab.ALBUMS -> 1
@@ -1233,22 +1236,6 @@ private fun juniApp(
         Manifest.permission.READ_MEDIA_AUDIO
     } else {
         Manifest.permission.READ_EXTERNAL_STORAGE
-    }
-    LaunchedEffect(linkRequest, isDirectAppLaunch) {
-        if (linkRequest == null && isDirectAppLaunch &&
-            detailStack.isEmpty() && navigator.entries.isEmpty() && selectedTab == TAB_LIBRARY
-        ) {
-            if (LocalMediaRepository.hasStoragePermission(context)) {
-                viewModel.openDetail(
-                    browseId = "local:all",
-                    title = context.getString(R.string.local_music),
-                    subtitle = context.getString(R.string.audio_files_on_device),
-                )
-            } else {
-                openLocalMusicAfterPermission = true
-                mediaPermissionLauncher.launch(mediaPermission)
-            }
-        }
     }
     // The Search tab's Library source reads the Local Music folder, so it asks
     // for the same permission opening that folder does.
@@ -1693,6 +1680,13 @@ private fun juniApp(
                                 onConfirmBitPerfect = { confirmBitPerfect = it },
                                 contentPadding = listPadding,
                             )
+                        } else if (pageRoute is AppRoute.SettingsSection && pageRoute.category == SettingsCategory.CLOUD) {
+                            B2CloudScreen(
+                                onPlay = { song -> playFrom(listOf(song), 0, QueueSource("Backblaze B2", PlaybackSourceType.BROWSE, song.videoId)) },
+                                contentPadding = listPadding,
+                            )
+                        } else if (pageRoute == AppRoute.LastFm) {
+                            LastFmSettingsScreen(contentPadding = listPadding)
                         } else if (pageRoute == AppRoute.Settings || pageRoute is AppRoute.SettingsSection) {
                             // The main page and every category's page are the
                             // one screen, each showing its own share of the rows.
@@ -1700,6 +1694,7 @@ private fun juniApp(
                                 section = (pageRoute as? AppRoute.SettingsSection)?.category,
                                 onOpenSection = { navigator.push(AppRoute.SettingsSection(it)) },
                                 onOpenChoice = { navigator.push(AppRoute.SettingsChoice(it)) },
+                                onLastFmSettings = { navigator.push(AppRoute.LastFm) },
                                 windowWidth = windowWidth,
                                 onEqualizer = { navigator.push(AppRoute.Equalizer) },
                                 onOpenReplay = {
@@ -1893,8 +1888,36 @@ private fun juniApp(
                                     )
                                 },
                             )
-                            // Local Music is the app's home now. The old Library
-                            // landing page is intentionally no longer a destination.
+                            TAB_LIBRARY -> JuniHomeScreen(
+                                localCount = libraryResults?.let { (it as? UiState.Success)?.data?.size } ?: -1,
+                                cloudLabel = B2CloudRepository.accounts(context).let { list -> if (list.isEmpty()) "Connect a private B2 bucket" else list.joinToString(" · ") { it.label } },
+                                likedCount = OfflinePlaylists.playlists.value.firstOrNull { it.isLiked }?.songs?.size ?: 0,
+                                playlistCount = LocalPlaylistStore.playlists.value.size + OfflinePlaylists.playlists.value.count { !it.isLiked },
+                                onLocal = {
+                                    if (LocalMediaRepository.hasStoragePermission(context)) viewModel.openDetail("local:all", context.getString(R.string.local_music), context.getString(R.string.audio_files_on_device))
+                                    else { openLocalMusicAfterPermission = true; mediaPermissionLauncher.launch(mediaPermission) }
+                                },
+                                onCloud = { navigator.pushAll(AppRoute.Settings, AppRoute.SettingsSection(SettingsCategory.CLOUD)) },
+                                onResume = {
+                                    controller?.let { if (it.currentMediaItem != null) it.play() else scope.launch { val songs = LocalMediaRepository.getLocalMusic(context); if (songs.isNotEmpty()) playFrom(songs, 0, QueueSource("Local", PlaybackSourceType.BROWSE, "local:all")) } }
+                                },
+                                onShuffleAll = { scope.launch { val songs = LocalMediaRepository.getLocalMusic(context).shuffled(); if (songs.isNotEmpty()) playFrom(songs, 0, QueueSource("Local", PlaybackSourceType.BROWSE, "local:all"), boundedContext = true) } },
+                                onLiked = { viewModel.openDetail(OfflinePlaylists.PREFIX + OfflinePlaylists.LIKED_ID, "Liked songs") },
+                                onRecent = {
+                                    if (LocalMediaRepository.hasStoragePermission(context)) {
+                                        AppSettings.setLocalMusicSort(com.nejuni.juni.data.settings.LocalMusicSort.DATE_ADDED)
+                                        viewModel.openDetail("local:all", context.getString(R.string.local_music), context.getString(R.string.audio_files_on_device))
+                                    } else { openLocalMusicAfterPermission = true; mediaPermissionLauncher.launch(mediaPermission) }
+                                },
+                                onPlaylists = { if (LocalMediaRepository.hasStoragePermission(context)) viewModel.openDetail("local:all", context.getString(R.string.local_music), context.getString(R.string.audio_files_on_device)) else { openLocalMusicAfterPermission = true; mediaPermissionLauncher.launch(mediaPermission) } },
+                                onSearch = {
+                                    if (LocalMediaRepository.hasStoragePermission(context)) {
+                                        viewModel.openDetail("local:all", context.getString(R.string.local_music), context.getString(R.string.audio_files_on_device)); localSearchOpen = true; viewModel.loadLibrarySongs(); searchFocusRequested = true
+                                    } else { openLocalMusicAfterPermission = true; mediaPermissionLauncher.launch(mediaPermission) }
+                                },
+                                onHistory = { navigator.push(AppRoute.History); viewModel.loadHistory() },
+                                onSettings = { navigator.push(AppRoute.Settings) },
+                            )
                             else -> Box(Modifier.fillMaxSize())
                         }
                     }
@@ -1964,6 +1987,7 @@ private fun juniApp(
                 FrostedTopBar(
                     title = when (route) {
                         AppRoute.History -> stringResource(R.string.history)
+                        AppRoute.LastFm -> stringResource(R.string.lastfm_settings)
                         AppRoute.Equalizer -> stringResource(R.string.equalizer)
                         AppRoute.Settings -> stringResource(R.string.settings)
                         is AppRoute.SettingsSection -> stringResource(route.category.title)
@@ -2032,27 +2056,7 @@ private fun juniApp(
                             // been played, and every setting behind it. The app's
                             // home is Local Music now, which carries the same pair
                             // on its own bar below.
-                            if (route == null && detail == null && selectedTab == TAB_LIBRARY) {
-                                IconButton(
-                                    onClick = {
-                                        navigator.push(AppRoute.History)
-                                        viewModel.loadHistory()
-                                    },
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.History,
-                                        contentDescription = stringResource(R.string.listening_history),
-                                        tint = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                }
-                                IconButton(onClick = { navigator.push(AppRoute.Settings) }) {
-                                    Icon(
-                                        Icons.Rounded.Settings,
-                                        contentDescription = stringResource(R.string.settings),
-                                        tint = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                }
-                            }
+                            // Home owns its search, history, and settings action pill.
                             // Left of the account photo, and only on a Library
                             // "Show all" grid — the same control the Downloads
                             // folder offers (see `LocalSearchField`), adapted to
@@ -2231,24 +2235,19 @@ private fun juniApp(
                             }
                         }
                     } else {
+                        openLocalMusicAfterPermission = false
                         navigator.clear()
-                        selectedTab = index
-
-                        // Every search tab tap resets the field, focuses it, and opens
-                        // the keyboard through SearchScreen's focus request.
-                        if (index == TAB_SEARCH) {
-                            viewModel.onQueryChange("")
-                            if (LocalMediaRepository.hasStoragePermission(context)) {
-                                viewModel.loadLibrarySongs()
-                            } else {
-                                mediaPermissionLauncher.launch(mediaPermission)
-                            }
-                            searchFocusRequested = true
+                        if (LocalMediaRepository.hasStoragePermission(context)) {
+                            viewModel.openDetail("local:all", context.getString(R.string.local_music), context.getString(R.string.audio_files_on_device))
+                            localFolderStates.getOrPut("local:all") { LocalFolderState() }.tab = when (index) { 1 -> LocalFolderTab.ALBUMS; 2 -> LocalFolderTab.SONGS; 3 -> LocalFolderTab.ARTISTS; 4 -> LocalFolderTab.FOLDERS; else -> LocalFolderTab.SONGS }
+                            localSearchOpen = index == 2
+                        } else {
+                            openLocalMusicAfterPermission = true
+                            mediaPermissionLauncher.launch(mediaPermission)
                         }
                     }
                 }
 
-                if (!removedLibraryLanding) {
                 if (glassActive) Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -2328,7 +2327,6 @@ private fun juniApp(
                         onTabSelected = onTabSelected,
                         standaloneIndex = if (localMusicState != null) -1 else null,
                     )
-                }
                 }
             }
 

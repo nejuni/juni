@@ -139,6 +139,9 @@ jobs:
           fi
 
       - name: Build all APKs (arm64-v8a, armeabi-v7a, universal)
+        env:
+          LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
         run: ./gradlew --no-daemon "-PapkAbis=arm64-v8a,armeabi-v7a" "-PjuniVersionName=${{ steps.version.outputs.name }}" "-PjuniVersionCode=${{ steps.version.outputs.code }}" assembleProdRelease
 
       - name: Collect release APKs

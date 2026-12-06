@@ -19,6 +19,7 @@ sealed interface AppRoute {
     data object Equalizer : AppRoute
     data object Replay : AppRoute
     data object History : AppRoute
+    data object LastFm : AppRoute
 
 
     /** One category of Settings, opened from its row on the main Settings page. */

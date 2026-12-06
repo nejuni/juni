@@ -11,6 +11,8 @@
     <string name="library">Library</string>
     <string name="play">Play</string>
     <string name="local_music">Local Music</string>
+    <string name="cloud">Cloud</string>
+    <string name="lastfm_settings">Last.fm scrobbling</string>
     <string name="audio_files_on_device">Audio files on device</string>
     <string name="playlists">Playlists</string>
     <string name="new_playlist">New playlist</string>

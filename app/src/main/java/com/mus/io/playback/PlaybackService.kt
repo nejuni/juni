@@ -85,6 +85,10 @@ import java.util.concurrent.CopyOnWriteArraySet
 import java.lang.reflect.Proxy
 import com.nejuni.juni.data.NerdStats
 import com.nejuni.juni.data.TrackLog
+import com.nejuni.juni.BuildConfig
+import com.nejuni.juni.data.scrobbling.LastFM
+import com.nejuni.juni.data.scrobbling.LastFmCredentialStore
+import com.nejuni.juni.data.scrobbling.ScrobbleManager
 import com.nejuni.juni.data.stats.ListeningRecorder
 import com.nejuni.juni.data.model.Song
 import com.nejuni.juni.data.settings.AppSettings
@@ -274,6 +278,7 @@ class PlaybackService : MediaLibraryService() {
 
 
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+    private var scrobbleManager: ScrobbleManager? = null
 
     /** Canonical context owner for the active local bounded album/playlist. */
     private val boundedContextRegistry = ContextRegistry { snapshot ->
@@ -382,6 +387,7 @@ class PlaybackService : MediaLibraryService() {
 
             val song = exoPlayer.currentMediaItem?.toSong()
             val durationMs = exoPlayer.duration.takeIf { it > 0 }
+            syncLastFm(isPlaying, song, durationMs)
 
             // The listening record has to be told a pause happened, not merely
             // stop being told about play: its sampler measures the gap between
@@ -435,6 +441,8 @@ class PlaybackService : MediaLibraryService() {
                     reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT,
                 reason = reason,
             )
+            scrobbleManager?.onSongStop()
+            syncLastFm(exoPlayer.isPlaying, mediaItem?.toSong(), exoPlayer.duration.takeIf { it > 0 })
             // Prune consumed USER_QUEUE entries when playback enters CONTEXT,
             // keeping the timeline clean and ensuring REPEAT_MODE_ALL loops only CONTEXT items.
             QueueCoordinator.consumePlayedUserQueue(exoPlayer)
@@ -513,6 +521,20 @@ class PlaybackService : MediaLibraryService() {
                 refreshCustomLayouts()
             }
         }
+    }
+
+    private fun syncLastFm(isPlaying: Boolean, song: Song?, durationMs: Long?) {
+        val credentials = LastFmCredentialStore.read(this)
+        if (!credentials.enabled || credentials.sessionKey.isBlank() || BuildConfig.LASTFM_API_KEY.isBlank() || BuildConfig.LASTFM_SECRET.isBlank()) {
+            scrobbleManager?.destroy()
+            scrobbleManager = null
+            return
+        }
+        runCatching {
+            LastFM.configure(BuildConfig.LASTFM_API_KEY, BuildConfig.LASTFM_SECRET, credentials.sessionKey)
+            val manager = scrobbleManager ?: ScrobbleManager(scope).also { scrobbleManager = it }
+            manager.onPlayerStateChanged(isPlaying, song, durationMs)
+        }.onFailure { TrackLog.w("lastfm", "Could not update scrobbling state", it) }
     }
 
     /** Registered alongside [playbackListener], and moved with it. */
@@ -3913,7 +3935,7 @@ class PlaybackService : MediaLibraryService() {
                     }
                     else -> {
                         val uri = (item.localConfiguration?.uri ?: item.requestMetadata.mediaUri)
-                            ?.takeIf(::isLocalUri)
+                            ?.takeIf { isLocalUri(it) || (item.mediaId.startsWith("b2:") && it.scheme in listOf("http", "https")) }
                         val cached = songCache[item.mediaId]
                         val cachedUriIsLocal = cached?.localUri
                             ?.let(Uri::parse)
