@@ -25,6 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -153,7 +154,9 @@ object B2CloudRepository {
                             val result = if (track.artworkPath != null && !track.embeddedLyrics.isNullOrBlank()) {
                                 track
                             } else {
-                                extractEmbeddedMetadata(context, account, session, track)
+                                runInterruptible(Dispatchers.IO) {
+                                    extractEmbeddedMetadata(context, account, session, track)
+                                }
                             }
                             index.updateMetadata(account.id, track.fileName, result.artworkPath, result.embeddedLyrics)
                             result
