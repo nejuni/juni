@@ -1,5 +1,6 @@
 package com.nejuni.juni.data.scrobbling
 
+import android.content.Context
 import com.nejuni.juni.data.TrackLog as Log
 import com.nejuni.juni.data.model.Song
 import kotlinx.coroutines.CancellationException
@@ -12,6 +13,7 @@ import kotlin.math.roundToLong
 
 class ScrobbleManager(
     private val scope: CoroutineScope,
+    private val context: Context,
     var minSongDuration: Int = 30,
     var scrobbleDelayPercent: Float = 0.5f,
     var scrobbleDelaySeconds: Int = 180,
@@ -117,19 +119,18 @@ class ScrobbleManager(
     private fun scrobbleSong(song: Song, durationSeconds: Int) {
         val scrobbleArtist = song.artist.forScrobble()
         scope.launch {
-            LastFM
-                .scrobble(
-                    artist = scrobbleArtist,
-                    track = song.title,
-                    duration = durationSeconds,
+            runCatching {
+                val session = LastFmCredentialStore.read(context).sessionKey
+                if (session.isBlank()) return@launch
+                LastFmScrobbleQueue.enqueue(context, LastFmScrobbleQueue.Event(
+                    account = LastFmScrobbleQueue.accountId(session), artist = scrobbleArtist,
+                    track = song.title, album = song.albumName, duration = durationSeconds,
                     timestamp = songStartedAt,
-                    album = song.albumName,
-                ).onSuccess {
-                    Log.d(TAG, "Scrobbled: ${song.title} by ${song.artist}")
-                }.onFailure { throwable ->
-                    if (throwable is CancellationException) throw throwable
-                    Log.e(TAG, "Failed to scrobble: ${song.title}", throwable)
-                }
+                ))
+            }.onFailure { throwable ->
+                if (throwable is CancellationException) throw throwable
+                Log.e(TAG, "Failed to queue scrobble: ${song.title}", throwable)
+            }
         }
     }
 

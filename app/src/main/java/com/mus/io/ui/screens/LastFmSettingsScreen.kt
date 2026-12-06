@@ -13,6 +13,7 @@ import com.nejuni.juni.BuildConfig
 import com.nejuni.juni.data.scrobbling.LastFM
 import com.nejuni.juni.data.scrobbling.LastFmCredentialStore
 import com.nejuni.juni.data.scrobbling.LastFmCredentials
+import com.nejuni.juni.data.scrobbling.LastFmScrobbleQueue
 import kotlinx.coroutines.launch
 
 @Composable
@@ -30,8 +31,8 @@ fun LastFmSettingsScreen(contentPadding: PaddingValues = PaddingValues()) {
         if (saved.sessionKey.isNotBlank()) {
             Text("Signed in as ${saved.username}", style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(enabled = !loading, onClick = { saved = saved.copy(enabled = !saved.enabled); LastFmCredentialStore.write(context, saved) }) { Text(if (saved.enabled) "Scrobbling on" else "Scrobbling off") }
-                OutlinedButton(onClick = { LastFmCredentialStore.clear(context); LastFM.sessionKey = null; saved = LastFmCredentials(); message = "Signed out" }) { Text("Sign out") }
+                Button(enabled = !loading, onClick = { saved = saved.copy(enabled = !saved.enabled); LastFmCredentialStore.write(context, saved); if (saved.enabled) LastFmScrobbleQueue.schedule(context) }) { Text(if (saved.enabled) "Scrobbling on" else "Scrobbling off") }
+                OutlinedButton(onClick = { LastFmScrobbleQueue.clear(context); LastFmCredentialStore.clear(context); LastFM.sessionKey = null; saved = LastFmCredentials(); message = "Signed out" }) { Text("Sign out") }
             }
         } else {
             OutlinedTextField(username, { username = it }, label = { Text("Last.fm username") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -47,6 +48,7 @@ fun LastFmSettingsScreen(contentPadding: PaddingValues = PaddingValues()) {
                         LastFM.sessionKey = session.key
                         saved = LastFmCredentials(session.name, session.key, true)
                         LastFmCredentialStore.write(context, saved)
+                        LastFmScrobbleQueue.schedule(context)
                         password = ""; message = "Signed in and scrobbling is on"
                     }.onFailure { message = it.message ?: "Last.fm sign-in failed" }
                     loading = false

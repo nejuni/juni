@@ -157,11 +157,26 @@ jobs:
           done
           ls -l dist
 
-      - name: Upload APK artifacts
+      - name: Upload arm64 APK
         uses: actions/upload-artifact@v7
         with:
-          name: Juni-v${{ steps.version.outputs.name }}-apks
-          path: dist/*.apk
+          name: Juni-v${{ steps.version.outputs.name }}-arm64-v8a
+          path: dist/Juni-v${{ steps.version.outputs.name }}-arm64-v8a.apk
+          if-no-files-found: error
+
+      - name: Upload armeabi-v7a APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: Juni-v${{ steps.version.outputs.name }}-armeabi-v7a
+          path: dist/Juni-v${{ steps.version.outputs.name }}-armeabi-v7a.apk
+          if-no-files-found: error
+
+      - name: Upload universal APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: Juni-v${{ steps.version.outputs.name }}-universal
+          path: dist/Juni-v${{ steps.version.outputs.name }}-universal.apk
+          if-no-files-found: error
           if-no-files-found: error
 
       # Publishes only when a tag was pushed or supplied. The three APKs are

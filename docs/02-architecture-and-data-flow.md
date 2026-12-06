@@ -19,7 +19,7 @@ The queue uses a small preparation window and incremental batched additions. Fol
 
 ## Lyrics, stats, and export
 
-Embedded tags are read from local files by the app's lyrics adapter; the shared player renders lines and supports local lyric sharing/offset controls. There is no online provider lookup in the offline UI path. Listening stats are stored locally and feed Replay. M3U export is implemented in `app/src/main/java/com/mus/io/data/M3uExporter.kt` and surfaced from settings.
+Embedded tags are read from local files by the app's lyrics adapter. For B2 tracks, `B2CloudRepository` reads bounded HTTP ranges from the authenticated stream and caches lyric text in `b2_library.db`; cover art is extracted through `MediaMetadataRetriever` and stored in app-private files. The shared player renders lyrics and supports local lyric sharing/offset controls. Listening stats are stored locally and feed Replay. M3U export is implemented in `app/src/main/java/com/mus/io/data/M3uExporter.kt` and surfaced from settings.
 
 ## Settings and migrations
 

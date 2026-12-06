@@ -86,7 +86,7 @@ object EmbeddedLyrics {
         }
 
     /** Keeps plain USLT/APE/Vorbis text visible without fabricating word timing. */
-    private fun parseEmbeddedText(raw: String): List<LyricLine>? {
+    internal fun parseEmbeddedText(raw: String): List<LyricLine>? {
         val timed = LrcLib.parseLrc(raw).takeIf { lines -> lines.any { it.text.isNotBlank() } }
         if (timed != null) return timed.withBackgroundVocals()
 
@@ -153,6 +153,9 @@ object EmbeddedLyrics {
         }
         return found?.takeIf { it.isNotBlank() }
     }
+
+    /** Parses trailing container tags fetched with an HTTP Range request. */
+    internal fun fromTailBytes(tail: ByteArray): String? = readTrailingTags(tail)?.takeIf { it.isNotBlank() }
 
     private fun open(context: Context, uri: Uri): InputStream? =
         if (uri.scheme == "file") {

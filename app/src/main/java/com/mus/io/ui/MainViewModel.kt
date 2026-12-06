@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.nejuni.juni.R
 import com.nejuni.juni.data.LocalGroup
+import com.nejuni.juni.data.cloud.B2CloudRepository
 import com.nejuni.juni.data.LocalGroups
 import com.nejuni.juni.data.LocalMediaRepository
 import com.nejuni.juni.data.OfflinePlaylists
@@ -61,8 +62,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         durationMs: Long,
         album: String? = null,
         localUri: String? = null,
+        remoteUri: String? = null,
     ) {
-        val key = videoId to localUri
+        val key = videoId to (localUri ?: remoteUri)
         if (lyricsKey == key) return
         lyricsKey = key
         _lyrics.value = null
@@ -72,7 +74,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         viewModelScope.launch {
-            _lyrics.value = localUri?.let { EmbeddedLyrics.forUri(getApplication(), it) }
+            _lyrics.value = when {
+                localUri != null -> EmbeddedLyrics.forUri(getApplication(), localUri)
+                videoId.startsWith("b2:") -> B2CloudRepository.embeddedLyrics(getApplication(), videoId, remoteUri)
+                    ?.let(EmbeddedLyrics::parseEmbeddedText)
+                else -> null
+            }
             _lyricsChecked.value = true
         }
     }

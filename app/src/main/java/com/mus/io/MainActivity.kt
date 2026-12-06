@@ -749,8 +749,8 @@ private fun juniApp(
     }
     val shuffleEnabled by QueueShuffle.enabled.collectAsStateWithLifecycle()
 
-    // Lyrics are read only from tags embedded in the currently playing local file.
-    LaunchedEffect(player.song?.videoId, player.durationMs, AppSettings.syncedLyrics.value) {
+    // Lyrics prefer the embedded local or cloud file tags; cloud streams read and cache tag metadata.
+    LaunchedEffect(player.song?.videoId, player.song?.remoteUri, player.durationMs, AppSettings.syncedLyrics.value) {
         player.song?.let { song ->
             viewModel.loadLyrics(
                 song.videoId,
@@ -759,6 +759,7 @@ private fun juniApp(
                 player.durationMs.takeIf { it > 0L } ?: song.durationMillis(),
                 song.albumName,
                 song.localUri,
+                song.remoteUri,
             )
         }
     }

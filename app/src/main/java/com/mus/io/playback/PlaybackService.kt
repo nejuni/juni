@@ -532,7 +532,7 @@ class PlaybackService : MediaLibraryService() {
         }
         runCatching {
             LastFM.configure(BuildConfig.LASTFM_API_KEY, BuildConfig.LASTFM_SECRET, credentials.sessionKey)
-            val manager = scrobbleManager ?: ScrobbleManager(scope).also { scrobbleManager = it }
+            val manager = scrobbleManager ?: ScrobbleManager(scope, this).also { scrobbleManager = it }
             manager.onPlayerStateChanged(isPlaying, song, durationMs)
         }.onFailure { TrackLog.w("lastfm", "Could not update scrobbling state", it) }
     }
