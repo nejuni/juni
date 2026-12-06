@@ -22,6 +22,7 @@ import com.nejuni.juni.data.cloud.B2CloudRepository
 import com.nejuni.juni.data.model.Song
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -36,11 +37,22 @@ fun B2CloudScreen(onPlay: (Song) -> Unit, contentPadding: PaddingValues = Paddin
     var songs by remember { mutableStateOf(emptyList<Song>()) }
     var status by remember { mutableStateOf("Add a private B2 bucket to start.") }
     var loading by remember { mutableStateOf(false) }
+    var scanJob by remember { mutableStateOf<Job?>(null) }
     var addDialog by remember { mutableStateOf(false) }
     var pendingUri by remember { mutableStateOf<android.net.Uri?>(null) }
     var passwordDialog by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
     var password by remember { mutableStateOf("") }
+    fun playSong(song: Song) {
+        // The track index is committed before metadata extraction starts, so
+        // playback can take priority without losing the songs already listed.
+        // Cancel the remaining remote artwork/lyrics reads to free the B2
+        // connection for the audio stream.
+        scanJob?.cancel()
+        scanJob = null
+        status = "Metadata scan paused for playback"
+        onPlay(song)
+    }
     LaunchedEffect(selected?.id, prefix) {
         val account = selected ?: return@LaunchedEffect
         loading = true
@@ -79,7 +91,8 @@ fun B2CloudScreen(onPlay: (Song) -> Unit, contentPadding: PaddingValues = Paddin
                 Text(status, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                 TextButton(enabled = !loading, onClick = {
                     selected?.let { account ->
-                        scope.launch {
+                        scanJob?.cancel()
+                        scanJob = scope.launch {
                             loading = true
                             try {
                                 val indexed = B2CloudRepository.scan(
@@ -113,7 +126,7 @@ fun B2CloudScreen(onPlay: (Song) -> Unit, contentPadding: PaddingValues = Paddin
             }
             LazyColumn(Modifier.weight(1f)) {
                 items(folders, key = { "folder:$it" }) { folder -> ListItem(headlineContent = { Text(folder.removePrefix(prefix).trimEnd('/')) }, leadingContent = { Icon(Icons.Default.Folder, null) }, modifier = Modifier.clickable { prefix = folder }) }
-                items(songs, key = { it.videoId }) { song -> ListItem(headlineContent = { Text(song.title) }, supportingContent = { Text(song.artist) }, leadingContent = { Icon(Icons.Default.MusicNote, null) }, trailingContent = { IconButton(onClick = { onPlay(song) }) { Icon(Icons.Default.PlayArrow, "Play") } }, modifier = Modifier.clickable { onPlay(song) }) }
+                items(songs, key = { it.videoId }) { song -> ListItem(headlineContent = { Text(song.title) }, supportingContent = { Text(song.artist) }, leadingContent = { Icon(Icons.Default.MusicNote, null) }, trailingContent = { IconButton(onClick = { playSong(song) }) { Icon(Icons.Default.PlayArrow, "Play") } }, modifier = Modifier.clickable { playSong(song) }) }
             }
         } else Text(status, modifier = Modifier.padding(top = 28.dp))
     }
