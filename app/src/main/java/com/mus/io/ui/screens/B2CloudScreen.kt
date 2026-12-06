@@ -20,12 +20,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.nejuni.juni.data.cloud.B2CloudRepository
 import com.nejuni.juni.data.model.Song
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import coil3.compose.AsyncImage
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
+@OptIn(FlowPreview::class)
 @Composable
 fun B2CloudScreen(onPlay: (Song) -> Unit, contentPadding: PaddingValues = PaddingValues()) {
     val context = LocalContext.current
@@ -37,29 +40,32 @@ fun B2CloudScreen(onPlay: (Song) -> Unit, contentPadding: PaddingValues = Paddin
     var songs by remember { mutableStateOf(emptyList<Song>()) }
     var status by remember { mutableStateOf("Add a private B2 bucket to start.") }
     var loading by remember { mutableStateOf(false) }
-    var scanJob by remember { mutableStateOf<Job?>(null) }
+    val scan by B2CloudRepository.scanState.collectAsState()
+    // Throttled so a one-by-one scan doesn't rebuild the list on every track.
+    val libraryVersion by produceState(0L) { B2CloudRepository.libraryVersion.sample(1500).collect { value = it } }
+    val scanning = scan?.active == true && scan?.accountId == selected?.id
     var addDialog by remember { mutableStateOf(false) }
     var pendingUri by remember { mutableStateOf<android.net.Uri?>(null) }
     var passwordDialog by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
     var password by remember { mutableStateOf("") }
     fun playSong(song: Song) {
-        // The track index is committed before metadata extraction starts, so
-        // playback can take priority without losing the songs already listed.
-        // Cancel the remaining remote artwork/lyrics reads to free the B2
-        // connection for the audio stream.
-        scanJob?.cancel()
-        scanJob = null
-        status = "Metadata scan paused for playback"
+        // The scan reads one song at a time in the background and keeps going
+        // while this song plays; finished tracks are already saved.
         onPlay(song)
     }
-    LaunchedEffect(selected?.id, prefix) {
+    LaunchedEffect(selected?.id, prefix, libraryVersion) {
         val account = selected ?: return@LaunchedEffect
-        loading = true
         runCatching { B2CloudRepository.browse(context, account, prefix) }
             .onSuccess { (f, s) -> folders = f; songs = s; status = "${f.size} folders · ${s.size} tracks in this folder" }
             .onFailure { status = it.message ?: "Could not open this B2 folder." }
-        loading = false
+    }
+    // Resume an unfinished metadata pass when the screen opens.
+    LaunchedEffect(selected?.id) {
+        val account = selected ?: return@LaunchedEffect
+        if (B2CloudRepository.scanState.value?.active != true && B2CloudRepository.pendingMetadata(context, account.id) > 0) {
+            B2CloudRepository.startScan(context, account)
+        }
     }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         pendingUri = uri; importing = false; password = ""; passwordDialog = uri != null
@@ -76,7 +82,7 @@ fun B2CloudScreen(onPlay: (Song) -> Unit, contentPadding: PaddingValues = Paddin
             TextButton(onClick = { exportLauncher.launch("juni-b2-accounts.junib2") }) { Text("Export") }
             TextButton(onClick = { addDialog = true }) { Text("Add bucket") }
         }
-        Text("Private buckets · streamed, not downloaded", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Private buckets · streamed, artwork & lyrics cached privately", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(12.dp))
         if (accounts.isNotEmpty()) {
             var expanded by remember { mutableStateOf(false) }
@@ -88,45 +94,28 @@ fun B2CloudScreen(onPlay: (Song) -> Unit, contentPadding: PaddingValues = Paddin
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (prefix.isNotEmpty()) TextButton(onClick = { prefix = prefix.substringBeforeLast('/', "") + if ('/' in prefix.trimEnd('/')) "/" else "" }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null); Text("Up") }
-                Text(status, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                Text(
+                    if (scanning || scan?.error != null && scan?.accountId == selected?.id) scan?.message.orEmpty() else status,
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f),
+                )
                 TextButton(enabled = !loading, onClick = {
                     selected?.let { account ->
-                        scanJob?.cancel()
-                        scanJob = scope.launch {
-                            loading = true
-                            try {
-                                val indexed = B2CloudRepository.scan(
-                                    context = context,
-                                    account = account,
-                                    onProgress = { message ->
-                                        withContext(Dispatchers.Main.immediate) { status = message }
-                                    },
-                                    onIndexed = {
-                                        val (updatedFolders, updatedSongs) = B2CloudRepository.browse(context, account, prefix)
-                                        withContext(Dispatchers.Main.immediate) {
-                                            folders = updatedFolders
-                                            songs = updatedSongs
-                                        }
-                                    },
-                                )
-                                val (updatedFolders, updatedSongs) = B2CloudRepository.browse(context, account, prefix)
-                                folders = updatedFolders
-                                songs = updatedSongs
-                                status = "Indexed $indexed audio tracks"
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (error: Exception) {
-                                status = error.message ?: "Scan failed"
-                            } finally {
-                                loading = false
-                            }
-                        }
+                        if (scanning) B2CloudRepository.cancelScan() else B2CloudRepository.startScan(context, account)
                     }
-                }) { Text(if (loading) "Scanning…" else "Scan") }
+                }) { Text(if (scanning) "Stop" else "Scan") }
+            }
+            if (scanning) {
+                val total = scan?.total ?: 0
+                val done = scan?.done ?: 0
+                if (total > 0 && done > 0) LinearProgressIndicator(progress = { done.toFloat() / total }, modifier = Modifier.fillMaxWidth())
+                else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
             LazyColumn(Modifier.weight(1f)) {
                 items(folders, key = { "folder:$it" }) { folder -> ListItem(headlineContent = { Text(folder.removePrefix(prefix).trimEnd('/')) }, leadingContent = { Icon(Icons.Default.Folder, null) }, modifier = Modifier.clickable { prefix = folder }) }
-                items(songs, key = { it.videoId }) { song -> ListItem(headlineContent = { Text(song.title) }, supportingContent = { Text(song.artist) }, leadingContent = { Icon(Icons.Default.MusicNote, null) }, trailingContent = { IconButton(onClick = { playSong(song) }) { Icon(Icons.Default.PlayArrow, "Play") } }, modifier = Modifier.clickable { playSong(song) }) }
+                items(songs, key = { it.videoId }) { song -> ListItem(headlineContent = { Text(song.title) }, supportingContent = { Text(song.artist) }, leadingContent = {
+                    if (song.thumbnailUrl != null) AsyncImage(model = song.thumbnailUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(44.dp).clip(RoundedCornerShape(6.dp)))
+                    else Icon(Icons.Default.MusicNote, null, modifier = Modifier.size(44.dp))
+                }, trailingContent = { IconButton(onClick = { playSong(song) }) { Icon(Icons.Default.PlayArrow, "Play") } }, modifier = Modifier.clickable { playSong(song) }) }
             }
         } else Text(status, modifier = Modifier.padding(top = 28.dp))
     }

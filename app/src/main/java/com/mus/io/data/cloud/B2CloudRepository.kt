@@ -2,6 +2,7 @@ package com.nejuni.juni.data.cloud
 
 import android.content.Context
 import android.net.Uri
+import android.media.MediaDataSource
 import android.media.MediaMetadataRetriever
 import android.util.Base64
 import android.util.Log
@@ -21,12 +22,21 @@ import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
+import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -49,8 +59,15 @@ data class B2Track(
     val contentType: String,
     val artworkPath: String? = null,
     val embeddedLyrics: String? = null,
+    /** True once the tag pass has run for this exact file version (even if it found nothing). */
+    val metaScanned: Boolean = false,
+    val tagTitle: String? = null,
+    val tagArtist: String? = null,
+    val tagAlbum: String? = null,
+    val durationMs: Long = 0L,
 ) {
-    val title: String get() = fileName.substringAfterLast('/').substringBeforeLast('.', fileName.substringAfterLast('/'))
+    val title: String get() = tagTitle?.takeIf { it.isNotBlank() }
+        ?: fileName.substringAfterLast('/').substringBeforeLast('.', fileName.substringAfterLast('/'))
     val folder: String get() = fileName.substringBeforeLast('/', "")
 }
 
@@ -63,6 +80,7 @@ object B2CloudRepository {
     private const val EXPORT_ITERATIONS = 310_000
     private const val EXPORT_KEY_BYTES = 32
     private const val AUDIO_EXTENSIONS = "mp3|m4a|mp4|flac|wav|wave|ogg|oga|opus|aac|aiff|aif|alac|ape|wv|dsf|dff|amr|wma|ac3|eac3|mka|m4b|mid|midi"
+    private val AUDIO_REGEX = Regex(AUDIO_EXTENSIONS, RegexOption.IGNORE_CASE)
 
     private data class Session(
         val token: String,
@@ -97,91 +115,150 @@ object B2CloudRepository {
     }
 
     suspend fun removeAccount(context: Context, id: String) = withContext(Dispatchers.IO) {
+        if (_scanState.value?.accountId == id) cancelScan()
         writeAccounts(context, readAccounts(context).filterNot { it.id == id })
         synchronized(sessionLock) { sessions.remove(id) }
-        B2Index(context).deleteAccount(id)
+        B2Index.get(context).deleteAccount(id)
         File(context.filesDir, "b2-artwork/$id").deleteRecursively()
     }
 
-    suspend fun scan(
-        context: Context,
-        account: B2Account,
-        onProgress: suspend (String) -> Unit = {},
-        onIndexed: suspend () -> Unit = {},
-    ): Int =
-        withContext(Dispatchers.IO) {
-            onProgress("Connecting to Backblaze B2…")
-            val session = authorize(account)
-            val index = B2Index(context)
-            val previous = index.tracks(account.id, "").associateBy { it.fileName }
-            val found = ArrayList<B2Track>()
-            var start: String? = null
-            var pages = 0
-            while (true) {
-                val body = JSONObject().put("bucketId", account.bucketId).put("maxFileCount", 10_000)
-                start?.let { body.put("startFileName", it) }
-                val response = postJson("${session.apiUrl}/b2api/v4/b2_list_file_names", session.token, body)
-                val files = response.optJSONArray("files") ?: JSONArray()
-                for (i in 0 until files.length()) {
-                    val item = files.optJSONObject(i) ?: continue
-                    val name = item.optString("fileName")
-                    if (name.endsWith('/') || !name.substringAfterLast('.', "").matches(Regex(AUDIO_EXTENSIONS, RegexOption.IGNORE_CASE))) continue
-                    val size = item.optLong("contentLength")
-                    val uploaded = item.optLong("uploadTimestamp")
-                    val old = previous[name]?.takeIf { it.size == size && it.uploadedAt == uploaded }
-                    found += B2Track(account.id, name, size, uploaded, item.optString("contentType"), old?.artworkPath, old?.embeddedLyrics)
-                }
-                pages++
-                onProgress("Listing bucket files · ${found.size} audio tracks found")
-                val next = response.optString("nextFileName").takeIf { it.isNotBlank() && it != "null" }
-                if (next == null || files.length() == 0) break
-                start = next
-            }
+    /** Progress of the background scan, observed by the Cloud screen. */
+    data class ScanProgress(
+        val accountId: String,
+        val active: Boolean,
+        /** Audio files found so far while listing the bucket. */
+        val listed: Int = 0,
+        /** Tracks whose tags have been read (or attempted) in this library. */
+        val done: Int = 0,
+        val total: Int = 0,
+        val message: String = "",
+        val error: String? = null,
+    )
 
-            // Make the remote library usable before reading embedded tags. A
-            // slow or interrupted metadata pass must not leave the bucket page
-            // blank until every audio object has been inspected.
-            index.replace(account.id, found)
-            onIndexed()
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var scanJob: Job? = null
+    private val _scanState = MutableStateFlow<ScanProgress?>(null)
+    val scanState: StateFlow<ScanProgress?> = _scanState.asStateFlow()
 
-            val enriched = ArrayList<B2Track>(found.size)
-            var completed = 0
-            onProgress("Reading artwork and lyrics · 0/${found.size}")
-            for (batch in found.chunked(METADATA_SCAN_CONCURRENCY)) {
-                val results = coroutineScope {
-                    batch.map { track ->
-                        async {
-                            val result = if (track.artworkPath != null && !track.embeddedLyrics.isNullOrBlank()) {
-                                track
-                            } else {
-                                runInterruptible(Dispatchers.IO) {
-                                    extractEmbeddedMetadata(context, account, session, track)
-                                }
-                            }
-                            index.updateMetadata(account.id, track.fileName, result.artworkPath, result.embeddedLyrics)
-                            result
-                        }
-                    }.awaitAll()
+    /** Bumped whenever the private index changes so list screens can refresh. */
+    private val _libraryVersion = MutableStateFlow(0L)
+    val libraryVersion: StateFlow<Long> = _libraryVersion.asStateFlow()
+
+    private fun bump() { _libraryVersion.update { it + 1 } }
+
+    /** Number of indexed tracks still waiting for their tag pass. */
+    fun pendingMetadata(context: Context, accountId: String): Int = B2Index.get(context).pendingCount(accountId)
+
+    fun cancelScan() { scanJob?.cancel(); scanJob = null }
+
+    /**
+     * Lists the bucket, then reads each song's tags, artwork and lyrics ONE BY ONE.
+     *
+     * Runs in an app-level scope, so leaving the screen or starting playback does
+     * not stop it. Each track is saved the moment it is read (artwork under
+     * `filesDir/b2-artwork`, lyrics in SQLite), and the scan is resumable: tracks
+     * already read are skipped on the next run.
+     */
+    fun startScan(context: Context, account: B2Account) {
+        val app = context.applicationContext
+        scanJob?.cancel()
+        scanJob = appScope.launch {
+            try {
+                runScan(app, account)
+            } catch (cancelled: CancellationException) {
+                _scanState.update { it?.copy(active = false, message = "Scan paused · ${it.done}/${it.total} read") }
+                throw cancelled
+            } catch (error: Throwable) {
+                Log.w(TAG, "B2 scan failed", error)
+                _scanState.update {
+                    (it ?: ScanProgress(account.id, false)).copy(active = false, error = error.message ?: "Scan failed", message = error.message ?: "Scan failed")
                 }
-                enriched += results
-                completed += results.size
-                onProgress("Reading artwork and lyrics · $completed/${found.size}")
             }
-            val retainedPaths = enriched.mapNotNull { it.artworkPath }.toSet()
-            previous.values.mapNotNull { it.artworkPath }.filterNot { it in retainedPaths }.forEach { File(it).delete() }
-            Log.i(TAG, "Indexed ${found.size} audio paths in ${pages.coerceAtLeast(1)} B2 pages")
-            found.size
         }
+    }
+
+    private suspend fun runScan(context: Context, account: B2Account) {
+        _scanState.value = ScanProgress(account.id, true, message = "Connecting to Backblaze B2…")
+        val session = authorize(account)
+        val index = B2Index.get(context)
+        val previous = index.tracks(account.id, "").associateBy { it.fileName }
+        val seen = HashSet<String>()
+        var listed = 0
+        var start: String? = null
+
+        // ---- Phase 1: list the bucket, committing every page as it arrives so
+        // songs show up (and are playable) immediately.
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val body = JSONObject().put("bucketId", account.bucketId).put("maxFileCount", 1000)
+            start?.let { body.put("startFileName", it) }
+            val response = postJson("${session.apiUrl}/b2api/v4/b2_list_file_names", session.token, body)
+            val files = response.optJSONArray("files") ?: JSONArray()
+            val page = ArrayList<B2Track>()
+            for (i in 0 until files.length()) {
+                val item = files.optJSONObject(i) ?: continue
+                val name = item.optString("fileName")
+                if (name.endsWith('/') || !AUDIO_REGEX.matches(name.substringAfterLast('.', ""))) continue
+                // Hidden/unfinished entries are not playable.
+                val action = item.optString("action", "upload")
+                if (action != "upload") continue
+                val size = item.optLong("contentLength")
+                val uploaded = item.optLong("uploadTimestamp")
+                val old = previous[name]?.takeIf { it.size == size && it.uploadedAt == uploaded }
+                seen += name
+                page += old ?: B2Track(account.id, name, size, uploaded, item.optString("contentType"))
+            }
+            index.upsert(account.id, page)
+            listed += page.size
+            bump()
+            _scanState.update { it?.copy(listed = listed, total = listed, message = "Listing bucket · $listed audio tracks found") }
+            val next = response.optString("nextFileName").takeIf { it.isNotBlank() && it != "null" }
+            if (next == null || files.length() == 0) break
+            start = next
+        }
+        // Drop rows for files that no longer exist in the bucket.
+        index.deleteMissing(account.id, seen)
+        bump()
+
+        // ---- Phase 2: one song at a time, read tags + artwork + lyrics.
+        val pending = index.tracks(account.id, "").filterNot { it.metaScanned }
+        val total = listed
+        var done = total - pending.size
+        _scanState.update { it?.copy(listed = listed, done = done, total = total, message = "Reading artwork & lyrics · $done/$total") }
+        for (track in pending) {
+            currentCoroutineContext().ensureActive()
+            val fresh = authorize(account)
+            val result = try {
+                runInterruptible(Dispatchers.IO) { extractEmbeddedMetadata(context, account, fresh, track) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                Log.w(TAG, "Metadata failed for ${track.fileName}", error)
+                track
+            }
+            // Always mark as scanned, even on failure, so one bad file can
+            // never make the scan retry forever or block the rest.
+            index.saveMetadata(account.id, result.copy(metaScanned = true))
+            done++
+            bump()
+            _scanState.update { it?.copy(done = done, message = "Reading artwork & lyrics · $done/$total") }
+        }
+        // Remove artwork files that no row references any more.
+        val keep = index.tracks(account.id, "").mapNotNull { it.artworkPath }.toSet()
+        File(context.filesDir, "b2-artwork/${account.id}").listFiles()?.filter { it.absolutePath !in keep }?.forEach { it.delete() }
+        Log.i(TAG, "Indexed $listed audio paths")
+        _scanState.update { it?.copy(active = false, message = "Done · $listed tracks indexed") }
+    }
 
     suspend fun songs(context: Context, account: B2Account, prefix: String = ""): List<Song> = withContext(Dispatchers.IO) {
         val session = authorize(account)
-        B2Index(context).tracks(account.id, prefix).map { track -> track.toSong(account, session) }
+        B2Index.get(context).tracks(account.id, prefix).map { track -> track.toSong(account, session) }
     }
 
     /** Immediate child folders and tracks for a folder browser. */
     suspend fun browse(context: Context, account: B2Account, prefix: String = ""): Pair<List<String>, List<Song>> =
         withContext(Dispatchers.IO) {
-            val tracks = B2Index(context).tracks(account.id, prefix)
+            val tracks = B2Index.get(context).tracks(account.id, prefix)
             val folders = sortedSetOf<String>()
             val direct = ArrayList<B2Track>()
             for (track in tracks) {
@@ -190,11 +267,7 @@ object B2CloudRepository {
                 if (slash >= 0) folders += prefix + remainder.substring(0, slash + 1) else direct += track
             }
             val session = authorize(account)
-            val songs = direct.map { track ->
-                val uri = Uri.parse("${session.downloadUrl}/file/${Uri.encode(account.bucketName)}/${track.fileName.split('/').joinToString("/") { Uri.encode(it) }}")
-                    .buildUpon().appendQueryParameter("Authorization", session.token).build().toString()
-                track.toSong(account, session)
-            }
+            val songs = direct.map { track -> track.toSong(account, session) }
             folders.toList() to songs
         }
 
@@ -239,62 +312,172 @@ object B2CloudRepository {
             System.currentTimeMillis() + 23L * 60 * 60 * 1000,
             response.optString("accountId"),
             api.optJSONObject("allowed")?.optJSONArray("buckets")?.let { buckets ->
-                (0 until buckets.length()).mapNotNull { i -> buckets.optJSONObject(i)?.let { it.optString("bucketName") to it.optString("bucketId") } }
+                (0 until buckets.length()).mapNotNull { i ->
+                    buckets.optJSONObject(i)?.let { b ->
+                        // v3/v4 return {id, name}; older shapes used bucketId/bucketName.
+                        val name = b.optString("name").ifBlank { b.optString("bucketName") }
+                        val id = b.optString("id").ifBlank { b.optString("bucketId") }
+                        name to id
+                    }.takeIf { it != null && it.first.isNotBlank() && it.second.isNotBlank() }
+                }
             }.orEmpty(),
         )
         synchronized(sessionLock) { sessions[account.id] = session }
         return session
     }
 
-    /** Embedded tags are read by the platform extractor over B2's authenticated HTTP stream. */
+    /**
+     * Reads tags, artwork and lyrics for ONE track through bounded HTTP range
+     * requests (never a full download). Every network read has a timeout and the
+     * whole track has a hard deadline, so a slow file cannot stall the scan.
+     */
     private fun extractEmbeddedMetadata(context: Context, account: B2Account, session: Session, track: B2Track): B2Track {
-        val uri = downloadUri(account, session, track.fileName)
+        val source = RangeSource(downloadUri(account, session, track.fileName), track.size, TRACK_DEADLINE_MS)
+        var result = track
+        // 1) Lyrics (head/tail tag bytes).
+        val lyrics = runCatching { readRemoteLyrics(source, track.size, track.fileName.substringAfterLast('.', "").lowercase()) }.getOrNull()
+        if (!lyrics.isNullOrBlank()) result = result.copy(embeddedLyrics = lyrics)
+        // 2) Artwork + text tags through the platform extractor, reading via the range source.
         val retriever = MediaMetadataRetriever()
-        return try {
-            retriever.setDataSource(uri, emptyMap())
-            val lyrics = readRemoteLyrics(uri, track.size)
-            val embeddedArt = retriever.embeddedPicture
-                ?.takeIf { it.isNotEmpty() && it.size <= MAX_EMBEDDED_ART_BYTES }
-            val artPath = embeddedArt?.let { bytes ->
-                val directory = File(context.filesDir, "b2-artwork/${account.id}").apply { mkdirs() }
-                val safeName = java.security.MessageDigest.getInstance("SHA-256")
-                    .digest(track.fileName.toByteArray()).take(16).joinToString("") { "%02x".format(it) }
-                File(directory, "$safeName.jpg").apply { writeBytes(bytes) }.absolutePath
-            }
-            track.copy(artworkPath = artPath, embeddedLyrics = lyrics)
+        try {
+            retriever.setDataSource(source)
+            val embeddedArt = retriever.embeddedPicture?.takeIf { it.isNotEmpty() && it.size <= MAX_EMBEDDED_ART_BYTES }
+            val artPath = embeddedArt?.let { saveArtwork(context, account.id, track.fileName, it) } ?: track.artworkPath
+            fun tag(key: Int) = runCatching { retriever.extractMetadata(key) }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+            result = result.copy(
+                artworkPath = artPath,
+                tagTitle = tag(MediaMetadataRetriever.METADATA_KEY_TITLE) ?: result.tagTitle,
+                tagArtist = (tag(MediaMetadataRetriever.METADATA_KEY_ARTIST) ?: tag(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)) ?: result.tagArtist,
+                tagAlbum = tag(MediaMetadataRetriever.METADATA_KEY_ALBUM) ?: result.tagAlbum,
+                durationMs = tag(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: result.durationMs,
+            )
         } catch (error: Throwable) {
-            Log.w(TAG, "Could not read embedded tags for ${track.fileName}", error)
-            track
+            Log.w(TAG, "Could not read embedded tags for ${track.fileName}: ${error.message}")
         } finally {
             runCatching { retriever.release() }
+            source.close()
         }
+        return result
+    }
+
+    private fun saveArtwork(context: Context, accountId: String, fileName: String, bytes: ByteArray): String {
+        val directory = File(context.filesDir, "b2-artwork/$accountId").apply { mkdirs() }
+        val safeName = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(fileName.toByteArray()).take(16).joinToString("") { "%02x".format(it) }
+        val target = File(directory, "$safeName.jpg")
+        val temp = File(directory, "$safeName.tmp")
+        temp.writeBytes(bytes)
+        if (!temp.renameTo(target)) { target.delete(); temp.renameTo(target) }
+        return target.absolutePath
     }
 
     private fun downloadUri(account: B2Account, session: Session, fileName: String): String =
         Uri.parse("${session.downloadUrl}/file/${Uri.encode(account.bucketName)}/${fileName.split('/').joinToString("/") { Uri.encode(it) }}")
             .buildUpon().appendQueryParameter("Authorization", session.token).build().toString()
 
+    /**
+     * Random-access view of one B2 file over HTTP Range requests. Doubles as the
+     * [MediaDataSource] handed to MediaMetadataRetriever, replacing its
+     * unbounded, timeout-less `setDataSource(url)` path (the cause of the scan
+     * hanging). Reads are served from 256 KB aligned blocks.
+     */
+    private class RangeSource(private val uri: String, private val fileSize: Long, deadlineMs: Long) : MediaDataSource() {
+        private val deadline = System.currentTimeMillis() + deadlineMs
+        private var blockStart = -1L
+        private var block = ByteArray(0)
+
+        override fun getSize(): Long = if (fileSize > 0) fileSize else -1L
+
+        override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+            if (size == 0) return 0
+            if (fileSize > 0 && position >= fileSize) return -1
+            val data = read(position, size)
+            if (data.isEmpty()) {
+                // A failed/timed-out read must surface as an error, not as EOF.
+                if (System.currentTimeMillis() > deadline) throw java.io.IOException("B2 metadata read timed out")
+                return -1
+            }
+            System.arraycopy(data, 0, buffer, offset, data.size)
+            return data.size
+        }
+
+        /** Returns up to [length] bytes from [start]; empty on failure or past the end. */
+        fun read(start: Long, length: Int): ByteArray {
+            if (length <= 0 || start < 0) return ByteArray(0)
+            val last = if (fileSize > 0) minOf(fileSize - 1L, start + length - 1L) else start + length - 1L
+            if (last < start) return ByteArray(0)
+            val wanted = (last - start + 1L).toInt()
+            if (wanted > BLOCK_BYTES) return fetch(start, last)
+            val alignedStart = start / BLOCK_BYTES * BLOCK_BYTES
+            if (blockStart != alignedStart || start - blockStart >= block.size) {
+                val alignedEnd = if (fileSize > 0) minOf(fileSize - 1L, alignedStart + BLOCK_BYTES - 1L) else alignedStart + BLOCK_BYTES - 1L
+                block = fetch(alignedStart, alignedEnd)
+                blockStart = alignedStart
+            }
+            val from = (start - blockStart).toInt()
+            if (from >= block.size) return ByteArray(0)
+            return block.copyOfRange(from, minOf(block.size, from + wanted))
+        }
+
+        private fun fetch(start: Long, end: Long): ByteArray {
+            if (System.currentTimeMillis() > deadline) return ByteArray(0)
+            val connection = (URL(uri).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 10_000
+                readTimeout = 15_000
+                setRequestProperty("Range", "bytes=$start-$end")
+                setRequestProperty("Accept-Encoding", "identity")
+            }
+            return try {
+                if (connection.responseCode !in 200..299) return ByteArray(0)
+                val limit = (end - start + 1L).coerceAtMost(MAX_TAG_RANGE_BYTES.toLong()).toInt()
+                connection.inputStream.use { stream ->
+                    // A server that ignores Range sends 200 + the whole file: skip to start.
+                    if (connection.responseCode == 200 && start > 0) {
+                        var toSkip = start
+                        while (toSkip > 0) { val skipped = stream.skip(toSkip); if (skipped <= 0) return ByteArray(0); toSkip -= skipped }
+                    }
+                    val out = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(64 * 1024)
+                    while (out.size() < limit) {
+                        if (System.currentTimeMillis() > deadline) break
+                        val count = stream.read(buffer, 0, minOf(buffer.size, limit - out.size()))
+                        if (count <= 0) break
+                        out.write(buffer, 0, count)
+                    }
+                    out.toByteArray()
+                }
+            } catch (error: Exception) {
+                Log.d(TAG, "B2 range read failed: ${error.message}")
+                ByteArray(0)
+            } finally { connection.disconnect() }
+        }
+
+        override fun close() {}
+
+        companion object { private const val BLOCK_BYTES = 256 * 1024 }
+    }
+
     /** Lyrics use bounded HTTP byte ranges, including end tags, never a full audio download. */
-    private fun readRemoteLyrics(uri: String, fileSize: Long): String? {
-        val initialEnd = minOf(fileSize - 1L, INITIAL_TAG_RANGE_BYTES.toLong() - 1L)
+    private fun readRemoteLyrics(source: RangeSource, fileSize: Long, extension: String): String? {
+        val initialEnd = if (fileSize > 0L) minOf(fileSize - 1L, INITIAL_TAG_RANGE_BYTES.toLong() - 1L) else INITIAL_TAG_RANGE_BYTES.toLong() - 1L
         if (initialEnd < 0L) return null
-        var prefix = requestRange(uri, 0L, initialEnd)
+        var prefix = source.read(0L, (initialEnd + 1L).toInt())
         EmbeddedLyrics.fromBytes(prefix)?.let { return it.take(1_000_000) }
         val id3Size = id3TagSize(prefix)
         if (id3Size != null && id3Size > prefix.size && id3Size <= MAX_TAG_RANGE_BYTES) {
-            prefix = requestRange(uri, 0L, minOf(fileSize, id3Size.toLong()) - 1L)
+            val want = if (fileSize > 0L) minOf(fileSize, id3Size.toLong()).toInt() else id3Size
+            prefix = source.read(0L, want)
             EmbeddedLyrics.fromBytes(prefix)?.let { return it.take(1_000_000) }
-        } else if (fileSize > prefix.size && prefix.size == INITIAL_TAG_RANGE_BYTES) {
-            val extendedEnd = minOf(fileSize - 1L, MAX_TAG_RANGE_BYTES.toLong() - 1L)
-            if (extendedEnd > initialEnd) {
-                prefix = requestRange(uri, 0L, extendedEnd)
+        } else if ((fileSize <= 0L || fileSize > prefix.size) && prefix.size == INITIAL_TAG_RANGE_BYTES) {
+            val extended = if (fileSize > 0L) minOf(fileSize, MAX_TAG_RANGE_BYTES.toLong()).toInt() else MAX_TAG_RANGE_BYTES
+            if (extended > prefix.size) {
+                prefix = source.read(0L, extended)
                 EmbeddedLyrics.fromBytes(prefix)?.let { return it.take(1_000_000) }
             }
         }
-        val extension = uri.substringBefore('?').substringAfterLast('.', "").lowercase()
         if (extension in TAIL_TAG_EXTENSIONS && fileSize > 0L) {
             val tailLength = minOf(fileSize, MAX_TAIL_RANGE_BYTES.toLong())
-            val tail = requestRange(uri, fileSize - tailLength, fileSize - 1L)
+            val tail = source.read(fileSize - tailLength, tailLength.toInt())
             return EmbeddedLyrics.fromTailBytes(tail)?.take(1_000_000)
         }
         return null
@@ -308,41 +491,18 @@ object B2CloudRepository {
         return 10 + declared + if ((bytes[5].toInt() and 0x10) != 0) 10 else 0
     }
 
-    private fun requestRange(uri: String, start: Long, end: Long): ByteArray {
-        if (end < start) return ByteArray(0)
-        val connection = (java.net.URL(uri).openConnection() as java.net.HttpURLConnection).apply {
-            connectTimeout = 12_000
-            readTimeout = 20_000
-            setRequestProperty("Range", "bytes=$start-$end")
-            setRequestProperty("Accept-Encoding", "identity")
-        }
-        return try {
-            if (connection.responseCode !in 200..299) return ByteArray(0)
-            connection.inputStream.use { stream ->
-                val out = java.io.ByteArrayOutputStream()
-                val buffer = ByteArray(64 * 1024)
-                while (out.size() < MAX_TAG_RANGE_BYTES) {
-                    val count = stream.read(buffer, 0, minOf(buffer.size, MAX_TAG_RANGE_BYTES - out.size()))
-                    if (count <= 0) break
-                    out.write(buffer, 0, count)
-                }
-                out.toByteArray()
-            }
-        } catch (error: Exception) {
-            Log.d(TAG, "Could not read B2 metadata range: ${error.message}")
-            ByteArray(0)
-        } finally { connection.disconnect() }
-    }
-
     private fun B2Track.toSong(account: B2Account, session: Session): Song {
         val uri = downloadUri(account, session, fileName)
         val id = Base64.encodeToString(fileName.toByteArray(), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
         return Song(
             videoId = "b2:${account.id}:$id",
             title = title,
-            artist = folder.substringAfterLast('/', "").ifBlank { account.label },
-            thumbnailUrl = artworkPath?.let { Uri.fromFile(File(it)).toString() },
-            durationText = null,
+            artist = tagArtist?.takeIf { it.isNotBlank() } ?: folder.substringAfterLast('/', "").ifBlank { account.label },
+            thumbnailUrl = artworkPath?.takeIf { File(it).exists() }?.let { Uri.fromFile(File(it)).toString() },
+            durationText = durationMs.takeIf { it > 0L }?.let { ms ->
+                String.format(Locale.ROOT, "%d:%02d", ms / 1000 / 60, ms / 1000 % 60)
+            },
+            albumName = tagAlbum?.takeIf { it.isNotBlank() },
             localUri = null,
             remoteUri = uri,
             playbackSource = account.label,
@@ -354,34 +514,24 @@ object B2CloudRepository {
         if (parts.size != 3 || parts[0] != "b2") return@withContext null
         val name = runCatching { String(Base64.decode(parts[2], Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)) }.getOrNull()
             ?: return@withContext null
-        val index = B2Index(context)
+        val index = B2Index.get(context)
         val cached = index.track(parts[1], name)
         cached?.embeddedLyrics?.takeIf { it.isNotBlank() }?.let { return@withContext it }
-        if (remoteUri.isNullOrBlank()) return@withContext null
-        val rangedLyrics = readRemoteLyrics(remoteUri, cached?.size ?: 0L)
-        if (!rangedLyrics.isNullOrBlank()) {
-            index.updateMetadata(parts[1], name, cached?.artworkPath, rangedLyrics)
-            return@withContext rangedLyrics
+        // The background scan already looked at this file and found no lyrics.
+        if (cached?.metaScanned == true) return@withContext null
+        if (remoteUri.isNullOrBlank() || cached == null) return@withContext null
+        val source = RangeSource(remoteUri, cached.size, TRACK_DEADLINE_MS)
+        val lyrics = runCatching { readRemoteLyrics(source, cached.size, name.substringAfterLast('.', "").lowercase()) }.getOrNull()
+        source.close()
+        if (!lyrics.isNullOrBlank()) {
+            index.saveMetadata(parts[1], cached.copy(embeddedLyrics = lyrics))
+            bump()
         }
-        val retriever = MediaMetadataRetriever()
-        try {
-            retriever.setDataSource(remoteUri, emptyMap())
-            val art = retriever.embeddedPicture?.takeIf { it.isNotEmpty() && it.size <= MAX_EMBEDDED_ART_BYTES }
-            val artworkPath = art?.let { bytes ->
-                val directory = File(context.filesDir, "b2-artwork/${parts[1]}").apply { mkdirs() }
-                val safeName = java.security.MessageDigest.getInstance("SHA-256").digest(name.toByteArray()).take(16).joinToString("") { "%02x".format(it) }
-                File(directory, "$safeName.jpg").apply { writeBytes(bytes) }.absolutePath
-            }
-            index.updateMetadata(parts[1], name, artworkPath, null)
-            null
-        } catch (error: Throwable) {
-            Log.w(TAG, "Could not read embedded lyrics for $name", error)
-            null
-        } finally { runCatching { retriever.release() } }
+        lyrics?.takeIf { it.isNotBlank() }
     }
 
     private const val MAX_EMBEDDED_ART_BYTES = 20 * 1024 * 1024
-    private const val METADATA_SCAN_CONCURRENCY = 4
+    private const val TRACK_DEADLINE_MS = 30_000L
     private const val INITIAL_TAG_RANGE_BYTES = 256 * 1024
     private const val MAX_TAG_RANGE_BYTES = 8 * 1024 * 1024
     private const val MAX_TAIL_RANGE_BYTES = 1024 * 1024
@@ -466,9 +616,26 @@ object B2CloudRepository {
         } }
     }
 
-    private class B2Index(context: Context) : android.database.sqlite.SQLiteOpenHelper(context, "b2_library.db", null, 2) {
+    private class B2Index private constructor(context: Context) :
+        android.database.sqlite.SQLiteOpenHelper(context, "b2_library.db", null, 3) {
+        companion object {
+            @Volatile private var instance: B2Index? = null
+            fun get(context: Context): B2Index = instance ?: synchronized(this) {
+                instance ?: B2Index(context.applicationContext).also { instance = it }
+            }
+            private val COLUMNS = arrayOf(
+                "account_id", "file_name", "size", "uploaded", "content_type", "artwork_path", "embedded_lyrics",
+                "meta_scanned", "tag_title", "tag_artist", "tag_album", "duration_ms",
+            )
+        }
+
+        override fun onConfigure(db: android.database.sqlite.SQLiteDatabase) {
+            super.onConfigure(db)
+            // Readers (the list UI) must not block on the scan writer.
+            db.enableWriteAheadLogging()
+        }
         override fun onCreate(db: android.database.sqlite.SQLiteDatabase) {
-            db.execSQL("CREATE TABLE tracks (account_id TEXT NOT NULL, file_name TEXT NOT NULL, size INTEGER NOT NULL, uploaded INTEGER NOT NULL, content_type TEXT NOT NULL, artwork_path TEXT, embedded_lyrics TEXT, PRIMARY KEY(account_id,file_name))")
+            db.execSQL("CREATE TABLE tracks (account_id TEXT NOT NULL, file_name TEXT NOT NULL, size INTEGER NOT NULL, uploaded INTEGER NOT NULL, content_type TEXT NOT NULL, artwork_path TEXT, embedded_lyrics TEXT, meta_scanned INTEGER NOT NULL DEFAULT 0, tag_title TEXT, tag_artist TEXT, tag_album TEXT, duration_ms INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(account_id,file_name))")
             db.execSQL("CREATE INDEX tracks_path ON tracks(account_id,file_name)")
         }
         override fun onUpgrade(db: android.database.sqlite.SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -476,34 +643,70 @@ object B2CloudRepository {
                 db.execSQL("ALTER TABLE tracks ADD COLUMN artwork_path TEXT")
                 db.execSQL("ALTER TABLE tracks ADD COLUMN embedded_lyrics TEXT")
             }
+            if (oldVersion < 3) {
+                db.execSQL("ALTER TABLE tracks ADD COLUMN meta_scanned INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE tracks ADD COLUMN tag_title TEXT")
+                db.execSQL("ALTER TABLE tracks ADD COLUMN tag_artist TEXT")
+                db.execSQL("ALTER TABLE tracks ADD COLUMN tag_album TEXT")
+                db.execSQL("ALTER TABLE tracks ADD COLUMN duration_ms INTEGER NOT NULL DEFAULT 0")
+            }
         }
-        fun replace(id: String, tracks: List<B2Track>) {
-            writableDatabase.beginTransaction()
+
+        /** Inserts new files, refreshes changed ones; unchanged rows keep their saved metadata. */
+        fun upsert(id: String, tracks: List<B2Track>) {
+            if (tracks.isEmpty()) return
+            val db = writableDatabase
+            db.beginTransaction()
             try {
-                writableDatabase.delete("tracks", "account_id=?", arrayOf(id))
                 val values = android.content.ContentValues()
                 for (t in tracks) {
                     values.clear(); values.put("account_id", id); values.put("file_name", t.fileName)
                     values.put("size", t.size); values.put("uploaded", t.uploadedAt); values.put("content_type", t.contentType)
                     values.put("artwork_path", t.artworkPath); values.put("embedded_lyrics", t.embeddedLyrics)
-                    writableDatabase.insertOrThrow("tracks", null, values)
+                    values.put("meta_scanned", if (t.metaScanned) 1 else 0)
+                    values.put("tag_title", t.tagTitle); values.put("tag_artist", t.tagArtist); values.put("tag_album", t.tagAlbum)
+                    values.put("duration_ms", t.durationMs)
+                    db.insertWithOnConflict("tracks", null, values, android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE)
                 }
-                writableDatabase.setTransactionSuccessful()
-            } finally { writableDatabase.endTransaction() }
+                db.setTransactionSuccessful()
+            } finally { db.endTransaction() }
+        }
+        fun deleteMissing(id: String, keep: Set<String>) {
+            val db = writableDatabase
+            val existing = db.query("tracks", arrayOf("file_name"), "account_id=?", arrayOf(id), null, null, null)
+                .use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
+            val stale = existing.filterNot { it in keep }
+            if (stale.isEmpty()) return
+            db.beginTransaction()
+            try {
+                stale.forEach { db.delete("tracks", "account_id=? AND file_name=?", arrayOf(id, it)) }
+                db.setTransactionSuccessful()
+            } finally { db.endTransaction() }
         }
         fun deleteAccount(id: String) { writableDatabase.delete("tracks", "account_id=?", arrayOf(id)) }
+        fun pendingCount(id: String): Int = readableDatabase.rawQuery(
+            "SELECT COUNT(*) FROM tracks WHERE account_id=? AND meta_scanned=0", arrayOf(id),
+        ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
         fun tracks(id: String, prefix: String): List<B2Track> = readableDatabase.query(
-            "tracks", arrayOf("account_id", "file_name", "size", "uploaded", "content_type", "artwork_path", "embedded_lyrics"),
+            "tracks", COLUMNS,
             "account_id=? AND substr(file_name,1,?)=?", arrayOf(id, prefix.length.toString(), prefix),
             null, null, "file_name", null,
-        ).use { c -> buildList { while (c.moveToNext()) add(B2Track(c.getString(0), c.getString(1), c.getLong(2), c.getLong(3), c.getString(4), c.getString(5), c.getString(6))) } }
+        ).use { c -> buildList { while (c.moveToNext()) add(c.toTrack()) } }
         fun track(id: String, name: String): B2Track? = readableDatabase.query(
-            "tracks", arrayOf("account_id", "file_name", "size", "uploaded", "content_type", "artwork_path", "embedded_lyrics"),
-            "account_id=? AND file_name=?", arrayOf(id, name), null, null, null,
-        ).use { c -> if (!c.moveToFirst()) null else B2Track(c.getString(0), c.getString(1), c.getLong(2), c.getLong(3), c.getString(4), c.getString(5), c.getString(6)) }
-        fun updateMetadata(id: String, name: String, artPath: String?, lyrics: String?) {
-            val values = android.content.ContentValues().apply { put("artwork_path", artPath); put("embedded_lyrics", lyrics) }
-            writableDatabase.update("tracks", values, "account_id=? AND file_name=?", arrayOf(id, name))
+            "tracks", COLUMNS, "account_id=? AND file_name=?", arrayOf(id, name), null, null, null,
+        ).use { c -> if (!c.moveToFirst()) null else c.toTrack() }
+        fun saveMetadata(id: String, t: B2Track) {
+            val values = android.content.ContentValues().apply {
+                put("artwork_path", t.artworkPath); put("embedded_lyrics", t.embeddedLyrics)
+                put("meta_scanned", if (t.metaScanned) 1 else 0)
+                put("tag_title", t.tagTitle); put("tag_artist", t.tagArtist); put("tag_album", t.tagAlbum)
+                put("duration_ms", t.durationMs)
+            }
+            writableDatabase.update("tracks", values, "account_id=? AND file_name=?", arrayOf(id, t.fileName))
         }
+        private fun android.database.Cursor.toTrack() = B2Track(
+            getString(0), getString(1), getLong(2), getLong(3), getString(4), getString(5), getString(6),
+            getInt(7) != 0, getString(8), getString(9), getString(10), getLong(11),
+        )
     }
 }
