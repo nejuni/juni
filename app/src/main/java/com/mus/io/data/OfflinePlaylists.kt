@@ -52,7 +52,7 @@ object OfflinePlaylists {
     const val PREFIX = "local:offline:"
     const val LIKED_ID = "liked"
 
-    private const val PREF_NAME = "juni_offline_playlists"
+    private const val PREF_NAME = "bitchord_offline_playlists"
     private const val KEY_PLAYLISTS = "playlists_json"
 
     private lateinit var prefs: SharedPreferences
@@ -168,6 +168,13 @@ object OfflinePlaylists {
         mutate { list -> list.filterNot { it.id == id } }
     }
 
+    fun reorder(browseId: String, songs: List<Song>) {
+        val id = browseId.removePrefix(PREFIX)
+        if (id == LIKED_ID) return
+        val stored = songs.map { it.stored() }
+        mutate { list -> list.map { if (it.id == id) it.copy(songs = stored) else it } }
+    }
+
     private inline fun mutate(change: (List<OfflinePlaylist>) -> List<OfflinePlaylist>) {
         synchronized(lock) { publish(change(_playlists.value)) }
     }
@@ -198,7 +205,6 @@ object OfflinePlaylists {
         localPath = localPath,
         localDateAddedSeconds = localDateAddedSeconds,
         localDateModifiedSeconds = localDateModifiedSeconds,
-        localFileSizeBytes = localFileSizeBytes,
         trackNumber = trackNumber,
     )
 
@@ -216,7 +222,7 @@ object OfflinePlaylists {
                 )
             }
         }.getOrElse {
-            DebugLog.w("juni", "Offline playlists unreadable: ${it.message}")
+            android.util.Log.w("BitChord", "Offline playlists unreadable: ${it.message}")
             emptyList()
         }
     }
@@ -235,7 +241,7 @@ object OfflinePlaylists {
                 )
             }
             prefs.edit().putString(KEY_PLAYLISTS, array.toString()).apply()
-        }.onFailure { DebugLog.w("juni", "Offline playlists not saved: ${it.message}") }
+        }.onFailure { android.util.Log.w("BitChord", "Offline playlists not saved: ${it.message}") }
     }
 
     private fun Song.toJson(): JSONObject = JSONObject().apply {
@@ -251,7 +257,6 @@ object OfflinePlaylists {
         putOpt("localPath", localPath)
         localDateAddedSeconds?.let { put("added", it) }
         localDateModifiedSeconds?.let { put("modified", it) }
-        localFileSizeBytes?.let { put("size", it) }
         trackNumber?.let { put("track", it) }
     }
 
@@ -271,7 +276,6 @@ object OfflinePlaylists {
             localPath = obj.text("localPath"),
             localDateAddedSeconds = if (obj.has("added")) obj.getLong("added") else null,
             localDateModifiedSeconds = if (obj.has("modified")) obj.getLong("modified") else null,
-            localFileSizeBytes = if (obj.has("size")) obj.getLong("size") else null,
             trackNumber = if (obj.has("track")) obj.getInt("track") else null,
         )
     }

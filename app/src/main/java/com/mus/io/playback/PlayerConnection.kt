@@ -7,6 +7,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -22,11 +24,13 @@ import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
 import com.nejuni.juni.data.StartupTrace
 import com.nejuni.juni.data.model.ArtistRef
 import com.nejuni.juni.data.model.NOTIFICATION_ART_PX
 import com.nejuni.juni.data.model.PlaybackSourceType
+import com.nejuni.juni.data.model.QueueEntryIdentity
 import com.nejuni.juni.data.model.QueueTier
 import com.nejuni.juni.data.model.Song
 import com.nejuni.juni.data.model.artworkAt
@@ -39,6 +43,25 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
+
+private val queueSnapshotRefreshRevision = mutableLongStateOf(0L)
+private val queueTierOverrides = mutableStateMapOf<Pair<String, String>, QueueTier>()
+
+private class QueueSnapshotRefreshListener : MediaController.Listener {
+    override fun onExtrasChanged(controller: MediaController, extras: Bundle) {
+        val revision = extras.getLong(EXTRA_QUEUE_REFRESH_REVISION, Long.MIN_VALUE)
+        val entryId = extras.getString(EXTRA_QUEUE_REFRESH_ENTRY_ID)
+        val mediaId = extras.getString(EXTRA_QUEUE_REFRESH_MEDIA_ID)
+        val tier = extras.getString(EXTRA_QUEUE_REFRESH_TIER)
+            ?.let { runCatching { QueueTier.valueOf(it) }.getOrNull() }
+        if (entryId != null && mediaId != null && tier != null) {
+            queueTierOverrides[entryId to mediaId] = tier
+        }
+        if (revision != Long.MIN_VALUE && revision != queueSnapshotRefreshRevision.longValue) {
+            queueSnapshotRefreshRevision.longValue = revision
+        }
+    }
+}
 
 /** Snapshot of playback state, driven by the MediaController. */
 data class PlayerState(
@@ -76,15 +99,11 @@ fun rememberMediaController(): MediaController? {
     val context = LocalContext.current
     var controller by remember { mutableStateOf<MediaController?>(null) }
     val scope = rememberCoroutineScope()
+    val listener = remember(context) { QueueSnapshotRefreshListener() }
 
     DisposableEffect(context) {
         var released = false
         var future: ListenableFuture<MediaController>? = null
-        // Connected after the first frame, not during it. Binding starts the
-        // playback service, and its onCreate builds two ExoPlayers, the audio
-        // chain and the media session on this thread: the single largest piece
-        // of launch work, and none of it is needed to draw the page that is
-        // about to appear.
         val connect = scope.launch {
             StartupTrace.log("player", "controller connect scheduled after first frame")
             withFrameNanos { }
@@ -92,7 +111,9 @@ fun rememberMediaController(): MediaController? {
             StartupTrace.log("player", "controller connect start")
             val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
             val built = runCatching {
-                MediaController.Builder(context, token).buildAsync()
+                MediaController.Builder(context, token)
+                    .setListener(listener)
+                    .buildAsync()
             }.getOrNull() ?: return@launch
             future = built
             built.addListener(
@@ -213,13 +234,90 @@ suspend fun MediaController.commitRadioQueue() {
     ).await()
 }
 
+fun MediaController.setQueueDragActive(active: Boolean) {
+    sendCustomCommand(
+        SessionCommand(ACTION_QUEUE_DRAG, Bundle.EMPTY),
+        bundleOf(EXTRA_QUEUE_DRAG_ACTIVE to active),
+    )
+}
+
+suspend fun MediaController.moveQueueEntryToUser(index: Int, song: Song): Boolean =
+    try {
+        sendCustomCommand(
+            SessionCommand(ACTION_QUEUE_MOVE_TO_USER, Bundle.EMPTY),
+            bundleOf(
+                EXTRA_QUEUE_MOVE_INDEX to index,
+                EXTRA_QUEUE_MOVE_ENTRY to song.queueEntryId,
+                EXTRA_QUEUE_MOVE_MEDIA to song.videoId,
+            ),
+        ).await().resultCode == SessionResult.RESULT_SUCCESS
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        false
+    }
+
+suspend fun MediaController.replayFromHistory(index: Int, song: Song): Boolean =
+    try {
+        sendCustomCommand(
+            SessionCommand(ACTION_QUEUE_REPLAY_HISTORY, Bundle.EMPTY),
+            bundleOf(
+                EXTRA_QUEUE_MOVE_INDEX to index,
+                EXTRA_QUEUE_MOVE_ENTRY to song.queueEntryId,
+                EXTRA_QUEUE_MOVE_MEDIA to song.videoId,
+            ),
+        ).await().resultCode == SessionResult.RESULT_SUCCESS
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        false
+    }
+
+suspend fun MediaController.removeQueueItemWithUndo(index: Int, song: Song): Boolean =
+    acknowledgedQueueEdit(
+        ACTION_QUEUE_REMOVE_WITH_UNDO,
+        bundleOf(
+            EXTRA_QUEUE_MOVE_INDEX to index,
+            EXTRA_QUEUE_MOVE_ENTRY to song.queueEntryId,
+            EXTRA_QUEUE_MOVE_MEDIA to song.videoId,
+        ),
+    )
+
+suspend fun MediaController.removeQueueEntriesWithUndo(entries: List<QueueEntryIdentity>): Boolean {
+    if (entries.isEmpty()) return false
+    val args = Bundle().apply {
+        putStringArrayList(EXTRA_QUEUE_BULK_MEDIA_IDS, ArrayList(entries.map { it.mediaId }))
+        putStringArrayList(EXTRA_QUEUE_BULK_ENTRY_IDS, ArrayList(entries.map { it.queueEntryId.orEmpty() }))
+        putBooleanArray(EXTRA_QUEUE_BULK_ENTRY_ID_PRESENT, entries.map { it.queueEntryId != null }.toBooleanArray())
+        putIntArray(EXTRA_QUEUE_BULK_OCCURRENCES, entries.map { it.occurrence }.toIntArray())
+    }
+    return acknowledgedQueueEdit(ACTION_QUEUE_REMOVE_ENTRIES_WITH_UNDO, args)
+}
+
+suspend fun MediaController.clearUserQueueWithUndo(): Boolean =
+    acknowledgedQueueEdit(ACTION_QUEUE_CLEAR_WITH_UNDO, Bundle.EMPTY)
+
+suspend fun MediaController.undoQueueEdit(token: String): Boolean =
+    acknowledgedQueueEdit(ACTION_QUEUE_UNDO, bundleOf(EXTRA_QUEUE_UNDO_TOKEN to token))
+
+private suspend fun MediaController.acknowledgedQueueEdit(action: String, args: Bundle): Boolean =
+    try {
+        sendCustomCommand(SessionCommand(action, Bundle.EMPTY), args).await().resultCode ==
+            SessionResult.RESULT_SUCCESS
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        false
+    }
+
 /** Mirrors the controller into Compose state, polling position while playing. */
 @Composable
 fun rememberPlayerState(controller: MediaController?): PlayerState {
     val position = remember { PlaybackPosition() }
     var state by remember { mutableStateOf(PlayerState(position = position)) }
+    val queueRefreshRevision = queueSnapshotRefreshRevision.longValue
 
-    DisposableEffect(controller) {
+    DisposableEffect(controller, queueRefreshRevision) {
         val player = controller ?: return@DisposableEffect onDispose {}
 
         // A MediaController reads each item across the session boundary. Keep
@@ -370,7 +468,7 @@ fun MediaItem.toSong() = Song(
     setVideoId = mediaMetadata.extras?.getString(EXTRA_SET_VIDEO_ID),
     sourceQuality = mediaMetadata.extras?.getString(EXTRA_SOURCE_QUALITY),
     sourceHiRes = mediaMetadata.extras?.getBoolean(EXTRA_SOURCE_HI_RES) == true,
-    queueTier = this.queueTier,
+    queueTier = queueEntryId?.let { queueTierOverrides[it to mediaId] } ?: this.queueTier,
     queueEntryId = this.queueEntryId,
     radioName = mediaMetadata.extras?.getString(EXTRA_RADIO_NAME),
     playbackSource = mediaMetadata.extras?.getString(EXTRA_PLAYBACK_SOURCE),
@@ -681,3 +779,8 @@ suspend fun MediaController.playSongs(songs: List<Song>, startIndex: Int) {
  */
 internal fun queueStartIndex(requestedIndex: Int, itemCount: Int, shuffled: Boolean): Int =
     if (shuffled) 0 else requestedIndex.coerceIn(0, itemCount - 1)
+
+const val EXTRA_QUEUE_REFRESH_REVISION = "bitchord.queueRefresh.revision"
+const val EXTRA_QUEUE_REFRESH_ENTRY_ID = "bitchord.queueRefresh.entryId"
+const val EXTRA_QUEUE_REFRESH_MEDIA_ID = "bitchord.queueRefresh.mediaId"
+const val EXTRA_QUEUE_REFRESH_TIER = "bitchord.queueRefresh.tier"

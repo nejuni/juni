@@ -86,8 +86,10 @@ class CrossfadeController(
 
     private fun plan() {
         val player = active()
+        val nextIndex = player.nextMediaItemIndex
         if (!player.isPlaying || player.repeatMode == Player.REPEAT_MODE_ONE ||
-            BitPerfectOutput.status.value.active || !player.hasNextMediaItem()
+            BitPerfectOutput.status.value.active || !player.hasNextMediaItem() ||
+            nextIndex == C.INDEX_UNSET || nextIndex == player.currentMediaItemIndex
         ) return
         val duration = player.duration
         val fade = fadeFor(duration)
@@ -105,7 +107,7 @@ class CrossfadeController(
         val into = standby()
         if (out === into) return
         val nextIndex = out.nextMediaItemIndex
-        if (nextIndex == C.INDEX_UNSET) return
+        if (nextIndex == C.INDEX_UNSET || nextIndex == out.currentMediaItemIndex) return
         outgoing = out
         incoming = into
         handedOff = false
@@ -120,10 +122,11 @@ class CrossfadeController(
         into.shuffleModeEnabled = out.shuffleModeEnabled
         into.setPlaybackSpeed(AppSettings.playbackSpeed.value)
         into.volume = 0f
-        val items = (0 until out.mediaItemCount).map(out::getMediaItemAt)
-        into.setMediaItems(items, nextIndex, 0L)
-        val after = if (nextIndex + 1 < items.size) items[nextIndex + 1].mediaId else null
-        items.getOrNull(nextIndex)?.let { onArmIncoming(it, after) }
+        StandbyQueueTransfer.prepare(out, into, nextIndex, 0L)
+        val after = if (nextIndex + 1 < out.mediaItemCount) out.getMediaItemAt(nextIndex + 1).mediaId else null
+        if (nextIndex in 0 until out.mediaItemCount) {
+            onArmIncoming(out.getMediaItemAt(nextIndex), after)
+        }
         into.playWhenReady = false
         into.prepare()
         phase = Phase.ARMING
@@ -132,7 +135,9 @@ class CrossfadeController(
     private fun arm() {
         val out = outgoing ?: return finish(keepOutgoing = true)
         val into = incoming ?: return finish(keepOutgoing = true)
-        if (!out.playWhenReady) return finish(keepOutgoing = true)
+        if (!out.playWhenReady || out.currentMediaItemIndex != outgoingItemIndex) {
+            return finish(keepOutgoing = true)
+        }
         val ready = into.playbackState == Player.STATE_READY
         if (!ready && SystemClock.elapsedRealtime() >= armDeadline) return finish(keepOutgoing = true)
         if (out.duration == C.TIME_UNSET || out.duration - out.currentPosition > fadeMs) return
@@ -146,8 +151,15 @@ class CrossfadeController(
     private fun fade() {
         val out = outgoing ?: return finish(keepOutgoing = handedOff)
         val into = incoming ?: return finish(keepOutgoing = handedOff)
-        if (!handedOff && into.playbackState == Player.STATE_IDLE) return finish(keepOutgoing = false)
-        val progress = ((into.currentPosition.toFloat()) / fadeMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
+        if (!handedOff && (into.playbackState == Player.STATE_IDLE || out.currentMediaItemIndex != outgoingItemIndex)) {
+            return finish(keepOutgoing = !handedOff)
+        }
+        val incomingProgress = ((into.currentPosition.toFloat()) / fadeMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
+        val outRemaining = out.duration.takeIf { it != C.TIME_UNSET && it > 0L }?.minus(out.currentPosition)
+        val endDrivenProgress = outRemaining?.let {
+            ((fadeMs - it).toFloat() / fadeMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
+        } ?: 0f
+        val progress = maxOf(incomingProgress, endDrivenProgress)
         into.volume = sin(progress * Math.PI.toFloat() / 2f)
         out.volume = if (handedOff && out.currentMediaItemIndex != outgoingItemIndex) 0f
             else cos(progress * Math.PI.toFloat() / 2f)

@@ -8,12 +8,14 @@ import java.util.Locale
  * [CanvasArtworkPlayer][com.nejuni.juni.ui.player.CanvasArtworkPlayer]'s
  * caller, to decide whether the backdrop should keep re-tinting itself off
  * the clip as it loops rather than settling on its first frame. See that
- * call site for source-specific rendering.
+ * call site for why Spotify's Canvas gets the periodic re-tint and the other
+ * three don't.
  */
-enum class CanvasSource { OTHER }
+enum class CanvasSource { SPOTIFY, APPLE, OTHER }
 
 /**
- * A looping video that stands in for a track's cover art.
+ * A looping video that stands in for a track's cover art — what Spotify calls
+ * a Canvas and Apple calls motion artwork.
  *
  * [url] is what the player mounts; [fallbackUrl] is tried once if that errors,
  * which is how the Apple provider hands over a second rendition of the same
@@ -41,7 +43,7 @@ data class CanvasArtwork(
      * Title and artists must match exactly once punctuation, case and accents
      * are stripped — a near miss here is a different song by the same artist,
      * which is the one failure mode users notice. The album is only held to
-     * that standard when both sides know it: bit resolves a track's album
+     * that standard when both sides know it: BitChord resolves a track's album
      * asynchronously after the player opens, and a track queued from search
      * may never get one, so requiring it outright would mean no canvas at all
      * for most of a session.

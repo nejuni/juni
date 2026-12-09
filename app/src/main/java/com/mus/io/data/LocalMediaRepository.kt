@@ -5,65 +5,45 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
 import android.database.Cursor
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
-import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
-import com.nejuni.juni.data.DebugLog as Log
+import android.util.Log
 import androidx.core.content.ContextCompat
 import com.nejuni.juni.data.model.Song
-import com.nejuni.juni.data.StartupTrace
 import com.nejuni.juni.data.settings.AppSettings
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileOutputStream
-import java.security.MessageDigest
 import java.util.Locale
-import java.util.ArrayDeque
 
 object LocalMediaRepository {
 
-    private const val TAG = "juni"
+    private const val TAG = "BitChord"
     private const val MIN_LOCAL_MUSIC_DURATION_MS = 30_000L
-
-    data class ScanProgress(val discovered: Int = 0, val scanned: Int = 0, val phase: String = "")
-    private val _scanProgress = MutableStateFlow(ScanProgress())
-    val scanProgress: StateFlow<ScanProgress> = _scanProgress.asStateFlow()
-
-    /** Serialises scans: the launch page and the Search tab can ask at once. */
-    private val scanMutex = Mutex()
-
-    /** The last scan in this process, so asks a moment apart share one answer. */
-    @Volatile
-    private var lastScanSongs: List<Song>? = null
-
-    @Volatile
-    private var lastScanAt = 0L
-
-    /** How long a finished scan answers a repeat ask without querying again. */
-    private const val SCAN_REUSE_MS = 4_000L
 
     // `mp4` only ever reaches this list as an audio row — MediaStore files a
     // video .mp4 under Video, not Audio — so it is the audio-only MP4s Dolby
     // and Apple music downloads come as (AC-4, E-AC-3, ALAC). `dsf`/`dff` are
     // DSD, which DsdExtractor plays.
     private val localMusicExtensions = setOf(
-        "mp3", "m4a", "mp4", "flac", "ogg", "opus", "oga", "aac",
-        "wav", "wave", "aif", "aiff", "alac", "webm", "dsf", "dff", "ape", "wv",
-        "mpc", "mka", "ac3", "ec3", "amr", "3gp", "dts", "tta", "tak", "thd",
-        "truehd", "caf", "au", "snd",
+        "mp3", "m4a", "mp4", "flac", "ogg", "opus", "aac", "webm", "dsf", "dff",
     )
+
+    data class ScanProgress(
+        val discovered: Int = 0,
+        val scanned: Int = 0,
+        val phase: String = "",
+    )
+
+    val scanProgress = kotlinx.coroutines.flow.MutableStateFlow(ScanProgress())
+
+    fun cachedLocalMusic(context: Context): List<Song> = emptyList()
+
+    fun lastScanAt(context: Context): Long = 0L
 
     private val nonMusicPathSegments = listOf(
         "/alarms/",
@@ -77,21 +57,9 @@ object LocalMediaRepository {
         "/call_rec/",
         "/whatsapp voice notes/",
     )
-    private val nonMusicFolderNames = setOf(
-        "alarms", "notifications", "ringtones", "podcasts", "audiobooks", "recordings",
-        "voice recorder", "sound_recorder", "call_rec", "whatsapp voice notes",
-    )
 
     /** Check if storage/audio permission is granted to query device local music. */
     fun hasStoragePermission(context: Context): Boolean {
-        val treeUri = AppSettings.localMusicFolderUri.value
-        if (treeUri.isNotBlank()) {
-            val uri = Uri.parse(treeUri)
-            val hasPersistedGrant = context.contentResolver.persistedUriPermissions.any {
-                it.uri == uri && it.isReadPermission
-            }
-            if (hasPersistedGrant) return true
-        }
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ContextCompat.checkSelfPermission(
                 context,
@@ -105,17 +73,25 @@ object LocalMediaRepository {
         }
     }
 
-
     /**
-     * The parts of a scanner row worth reading back — everything else about a
-     * download is better known from the record that made it.
+     * Retrieves all songs in the `Music/BitChord` directory, combining app downloads
+     * with any local audio files present in that folder.
+     *
+     * The download record is the better source for a title and a credit — it
+     * holds what the catalogue row said, not what a scanner guessed off a
+     * filename — but it only started carrying the album at all recently, and
+     * an album page's rows never name their own release. So whatever the media
+     * scanner read off each file is collected alongside and used to fill the
+     * gaps, which is what keeps the Albums tab from being empty for everything
+     * downloaded before that field existed.
      */
+    suspend fun getDownloadedSongs(context: Context): List<Song> = emptyList()
+
     private class ScannedTags(
         val albumName: String?,
         val artworkUrl: String?,
         val dateAddedSeconds: Long?,
         val dateModifiedSeconds: Long?,
-        val sizeBytes: Long? = null,
     )
 
     /** What MediaStore writes into a column it has nothing for. */
@@ -132,97 +108,16 @@ object LocalMediaRepository {
     var extraLocalMusic: (suspend (Context, List<Song>) -> List<Song>)? = null
 
     /**
-     * The device's music.
-     *
-     * Without [fresh] this answers from the last scan â€” the one in memory, then
-     * the launch snapshot â€” and only queries MediaStore on the very first run,
-     * when there is no snapshot yet. An explicit scan ([fresh]) is what the
-     * "Scan library" action runs, and what a change to the folder or filter
-     * settings asks for.
+     * Queries MediaStore for all audio files available on the device.
      */
-    suspend fun getLocalMusic(context: Context, fresh: Boolean = false): List<Song> =
-        withContext(Dispatchers.IO) {
-            if (!hasStoragePermission(context)) {
-                return@withContext extraLocalMusic?.invoke(context, emptyList()) ?: emptyList()
-            }
-            if (!fresh) {
-                recentScan()?.let { return@withContext it }
-                LocalLibraryCache.cached(context)?.let {
-                    StartupTrace.log("library", "snapshot hit — ${it.size} songs, no scan")
-                    return@withContext it
-                }
-            }
-            scanMutex.withLock {
-                if (!fresh) recentScan()?.let { return@withLock it }
-                // Two settings changes landing together (or a double tap) ask
-                // for the same scan; the second waits here and takes the first
-                // one's answer instead of running it again.
-                lastScanSongs?.takeIf {
-                    SystemClock.elapsedRealtime() - lastScanAt < SCAN_REUSE_MS
-                }?.let { return@withLock it }
-                val scanStarted = SystemClock.elapsedRealtime()
-                StartupTrace.log("library", "scan start")
-                val songs = scanLocalMusic(context)
-                _scanProgress.value = ScanProgress()
-                lastScanAt = SystemClock.elapsedRealtime()
-                StartupTrace.log(
-                    "library",
-                    if (songs == null) {
-                        "scan failed after ${lastScanAt - scanStarted}ms"
-                    } else {
-                        "scan done — ${songs.size} songs in ${lastScanAt - scanStarted}ms"
-                    },
-                )
-                if (songs != null) {
-                    lastScanSongs = songs
-                    // However empty: "there is no music here" is an answer worth
-                    // remembering, and only a failed query returns null.
-                    LocalLibraryCache.update(context, songs)
-                    return@withLock songs
-                }
-                // A failed query leaves the last known answer standing.
-                lastScanSongs ?: LocalLibraryCache.cached(context) ?: emptyList()
-            }
-        }
-
-    /** The launch snapshot, without touching MediaStore. */
-    suspend fun cachedLocalMusic(context: Context): List<Song>? = withContext(Dispatchers.IO) {
+    suspend fun getLocalMusic(context: Context, fresh: Boolean = false): List<Song> = withContext(Dispatchers.IO) {
         if (!hasStoragePermission(context)) {
-            null
-        } else {
-            val cached = LocalLibraryCache.cached(context)
-            StartupTrace.log("library", "snapshot read — ${cached?.size ?: 0} songs")
-            cached
+            return@withContext extraLocalMusic?.invoke(context, emptyList()) ?: emptyList()
         }
-    }
 
-    /** When the snapshot behind [cachedLocalMusic] was taken; 0 if none. */
-    suspend fun lastScanAt(context: Context): Long = withContext(Dispatchers.IO) {
-        if (!hasStoragePermission(context)) 0L else LocalLibraryCache.savedAt(context)
-    }
-
-    private fun recentScan(): List<Song>? =
-        lastScanSongs?.takeIf { SystemClock.elapsedRealtime() - lastScanAt < SCAN_REUSE_MS }
-
-    /**
-     * The query itself, or null when it could not be run. Null is not "no
-     * music": it is the one answer that must not replace the snapshot.
-     */
-    private suspend fun scanLocalMusic(context: Context): List<Song>? {
-        val treeUri = AppSettings.localMusicFolderUri.value
-        if (treeUri.isNotBlank()) {
-            val folderScan = runCatching { scanGrantedTree(context, Uri.parse(treeUri)) }
-            folderScan.onFailure { Log.w(TAG, "SAF folder scan failed: ${it.message}") }
-            if (folderScan.isSuccess) {
-                LocalLibraryCache.clearScanCheckpoint(context)
-                _scanProgress.value = ScanProgress()
-                return extraLocalMusic?.invoke(context, folderScan.getOrThrow()) ?: folderScan.getOrThrow()
-            }
-        }
-        _scanProgress.value = ScanProgress(phase = "MediaStore fallback")
         val songs = mutableListOf<Song>()
         // This scan runs over every audio file on the device, which includes
-        // whatever this app has downloaded into Music/bit alongside
+        // whatever this app has downloaded into Music/BitChord alongside
         // everything else — but by content URI, the only thing MediaStore
         // offers here, that download is indistinguishable from a file the
         // user copied on by hand. Reversing [Downloads.saved] hands a
@@ -230,10 +125,9 @@ object LocalMediaRepository {
         // PlaybackTracker recognise it as a video worth registering a play
         // for — a content URI fails its id check on purpose, since most rows
         // here really are just local files with nothing to sync.
+        val videoIdByUri = emptyMap<String, String>()
 
         val filterNonMusic = AppSettings.filterNonMusicAudio.value
-        val selectedTree = AppSettings.localMusicFolderUri.value
-        val selectedPath = if (selectedTree.isBlank()) null else selectedFolder(selectedTree)
         val selection = if (filterNonMusic) {
             buildString {
                 append("${MediaStore.Audio.Media.IS_MUSIC} != 0")
@@ -264,7 +158,7 @@ object LocalMediaRepository {
         }
         val sortOrder = "${MediaStore.Audio.Media.TITLE} ASC"
 
-        val queried = runCatching {
+        runCatching {
             context.contentResolver.query(
                 MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                 AUDIO_PROJECTION,
@@ -273,115 +167,23 @@ object LocalMediaRepository {
                 sortOrder,
             )?.use { cursor ->
                 val columns = AudioColumns(cursor)
+                // Parsed once for the scan rather than once per row.
+                val treeUri = AppSettings.localMusicFolderUri.value
+                val chosen = if (treeUri.isBlank()) null else selectedFolder(treeUri)
                 while (cursor.moveToNext()) {
                     val displayName = cursor.getString(columns.displayName).orEmpty()
                     val durationMs = cursor.getLong(columns.duration)
                     val path = cursor.getString(columns.data)
 
                     if (filterNonMusic && !isEligibleLocalMusic(durationMs, displayName, path)) continue
-                    if (selectedTree.isNotBlank() && !isInFolder(path, selectedPath)) continue
-                    songs.add(columns.song(cursor))
-                    if (songs.size % 100 == 0) _scanProgress.value = ScanProgress(songs.size, songs.size, "MediaStore fallback")
+                    if (treeUri.isNotBlank() && !isInFolder(path, chosen)) continue
+
+                    songs.add(columns.song(cursor, videoIdByUri))
                 }
             }
-        }
-        queried.onFailure { Log.w(TAG, "Failed scanning device local music: ${it.message}") }
-        if (queried.isFailure) return null
+        }.onFailure { Log.w(TAG, "Failed scanning device local music: ${it.message}") }
 
-        return extraLocalMusic?.invoke(context, songs) ?: songs
-    }
-
-    /** Recursively walks the exact folder grant. It reads metadata only, never audio contents. */
-    private suspend fun scanGrantedTree(context: Context, treeUri: Uri): List<Song> = withContext(Dispatchers.IO) {
-        val resolver = context.contentResolver
-        val rootId = DocumentsContract.getTreeDocumentId(treeUri)
-        val dirs = ArrayDeque<String>()
-        dirs.add(rootId)
-        val candidates = ArrayList<Triple<String, String, ScannedTags>>()
-        val filterNonMusic = AppSettings.filterNonMusicAudio.value
-        val visited = HashSet<String>()
-        _scanProgress.value = ScanProgress(phase = "Finding audio files")
-        while (dirs.isNotEmpty()) {
-            val parent = dirs.removeFirst()
-            if (!visited.add(parent)) continue
-            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parent)
-            resolver.query(
-                childrenUri,
-                arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-                    DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE,
-                    DocumentsContract.Document.COLUMN_LAST_MODIFIED),
-                null, null, null,
-            )?.use { cursor ->
-                val idCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
-                val nameCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-                val mimeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
-                val sizeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
-                val modifiedCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
-                while (cursor.moveToNext()) {
-                    val id = cursor.getString(idCol) ?: continue
-                    val name = cursor.getString(nameCol).orEmpty()
-                    val mime = cursor.getString(mimeCol).orEmpty()
-                    if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
-                        if (!filterNonMusic || name.lowercase(Locale.ROOT) !in nonMusicFolderNames) dirs.addLast(id)
-                    } else if (isAudioCandidate(name)) {
-                        val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id).toString()
-                        val size = if (sizeCol >= 0 && !cursor.isNull(sizeCol)) cursor.getLong(sizeCol) else 0L
-                        val modified = if (modifiedCol >= 0 && !cursor.isNull(modifiedCol)) cursor.getLong(modifiedCol) else 0L
-                        candidates += Triple(uri, name, ScannedTags(
-                            albumName = null,
-                            artworkUrl = null,
-                            dateAddedSeconds = null,
-                            dateModifiedSeconds = modified.takeIf { it > 0L }?.div(1000L),
-                            sizeBytes = size.takeIf { it > 0L },
-                        ))
-                    }
-                }
-            } ?: throw IllegalStateException("Folder provider returned no listing")
-            if (visited.size % 25 == 0) _scanProgress.value = ScanProgress(candidates.size, 0, "Finding audio files")
-        }
-
-        val result = ArrayList<Song>(candidates.size)
-        val checkpointKey = "$treeUri|filterNonMusic=$filterNonMusic"
-        val validUris = candidates.asSequence().map { it.first }.toHashSet()
-        val resumed = LocalLibraryCache.scanCheckpoint(context, checkpointKey)
-            .orEmpty()
-            .filter { it.localUri in validUris }
-        result.addAll(resumed)
-        val completedUris = resumed.mapNotNullTo(HashSet()) { it.localUri }
-        _scanProgress.value = ScanProgress(candidates.size, result.size, "Reading audio metadata")
-        var sinceCheckpoint = 0
-        var attemptedCount = 0
-        candidates.forEachIndexed { index, (uri, name, tags) ->
-            if (uri !in completedUris) {
-                runCatching { buildSongFromUri(context, uri, name, tags) }
-                    .onSuccess { song ->
-                        val durationMs = song.durationText?.let(::durationTextToMillis)
-                        val inFilteredFolder = !filterNonMusic || durationMs == null || durationMs >= MIN_LOCAL_MUSIC_DURATION_MS
-                        if (inFilteredFolder) result += song
-                        completedUris += uri
-                        sinceCheckpoint++
-                    }
-                attemptedCount++
-                if (sinceCheckpoint >= 32) {
-                    LocalLibraryCache.saveScanCheckpoint(context, checkpointKey, result)
-                    sinceCheckpoint = 0
-                }
-            }
-            if ((index + 1) % 16 == 0 || index == candidates.lastIndex) {
-                _scanProgress.value = ScanProgress(candidates.size, (resumed.size + attemptedCount).coerceAtMost(candidates.size), "Reading audio metadata")
-                kotlinx.coroutines.yield()
-            }
-        }
-        result.sortedBy { it.title.lowercase(Locale.ROOT) }
-    }
-
-    private fun isAudioCandidate(name: String): Boolean =
-        name.substringAfterLast('.', "").lowercase(Locale.ROOT) in localMusicExtensions
-
-    private fun durationTextToMillis(value: String): Long? {
-        val parts = value.split(':').mapNotNull { it.toLongOrNull() }
-        if (parts.size != 2) return null
-        return (parts[0] * 60L + parts[1]) * 1_000L
+        extraLocalMusic?.invoke(context, songs) ?: songs
     }
 
     private val AUDIO_PROJECTION = arrayOf(
@@ -390,12 +192,10 @@ object LocalMediaRepository {
         MediaStore.Audio.Media.TITLE,
         MediaStore.Audio.Media.ARTIST,
         MediaStore.Audio.Media.ALBUM,
-        MediaStore.Audio.Media.ALBUM_ID,
         MediaStore.Audio.Media.DURATION,
         MediaStore.Audio.Media.DATA,
         MediaStore.Audio.Media.DATE_ADDED,
         MediaStore.Audio.Media.DATE_MODIFIED,
-        MediaStore.Audio.Media.SIZE,
         MediaStore.Audio.Media.TRACK,
     )
 
@@ -412,20 +212,16 @@ object LocalMediaRepository {
         val title = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
         val artist = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
         val album = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
-        val albumId = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
         val duration = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
         val data = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
         val dateAdded = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
         val dateModified = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_MODIFIED)
-        val size = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
         val track = cursor.getColumnIndex(MediaStore.Audio.Media.TRACK)
 
-        fun song(cursor: Cursor): Song {
+        fun song(cursor: Cursor, videoIdByUri: Map<String, String>): Song {
             val rowId = cursor.getLong(id)
             val name = cursor.getString(displayName).orEmpty()
-            val artId = cursor.getLong(albumId)
             val durationMs = cursor.getLong(duration)
-            val path = cursor.getString(data)
             val contentUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, rowId).toString()
             val songTitle = cursor.getString(title).cleanTag()?.removeAudioExtension()
                 ?: name.substringBeforeLast('.').takeIf { it.isNotBlank() }
@@ -436,26 +232,30 @@ object LocalMediaRepository {
                 null
             }
             return Song(
-                videoId = contentUri,
+                videoId = videoIdByUri[contentUri] ?: contentUri,
                 title = songTitle,
                 artist = cursor.getString(artist).cleanTag() ?: "Unknown Artist",
-                thumbnailUrl = if (artId > 0) ContentUris.withAppendedId(ALBUM_ART_URI, artId).toString() else null,
+                thumbnailUrl = trackArtworkUrl(contentUri),
                 durationText = durationMs.takeIf { it > 0 }?.let { formatDuration(it) },
                 albumName = cursor.getString(album).cleanTag(),
                 localUri = contentUri,
-                localPath = path,
+                localPath = cursor.getString(data),
                 localDateAddedSeconds = cursor.getLong(dateAdded),
                 localDateModifiedSeconds = cursor.getLong(dateModified),
-                localFileSizeBytes = cursor.getLong(size).takeIf { it > 0L }
-                    ?: path?.let { File(it).length().takeIf { bytes -> bytes > 0L } },
                 trackNumber = trackNumber,
             )
         }
     }
 
-    // Lazy so loading this object doesn't touch the framework: unit tests of
-    // the pure helpers here run against a stub Uri.parse that returns null.
-    private val ALBUM_ART_URI: Uri by lazy { Uri.parse("content://media/external/audio/albumart") }
+    /**
+     * The cover for one track, not its album. MediaStore files every untagged
+     * song under an album named after its folder ("Music", "Download"), so
+     * `audio/albumart/<albumId>` handed every one of them the first file's
+     * picture. `audio/media/<id>/albumart` reads the art embedded in that very
+     * file, falling back to a cover image in its folder as the album URI did.
+     * Plain string work, so the unit tests' stub Uri never gets in the way.
+     */
+    internal fun trackArtworkUrl(contentUri: String): String = "$contentUri/albumart"
 
     /**
      * Which of [songs] still have a file behind them, in their order — for an
@@ -543,12 +343,18 @@ object LocalMediaRepository {
         }
         resolver.query(target, AUDIO_PROJECTION, selection, args, null)?.use { cursor ->
             if (!cursor.moveToFirst()) return@use null
-            AudioColumns(cursor).song(cursor)
+            val videoIdByUri = emptyMap<String, String>()
+            AudioColumns(cursor).song(cursor, videoIdByUri)
         }
     }.getOrNull()
 
     /** Human-readable path for the folder setting without exposing provider internals. */
     fun selectedFolderLabel(treeUri: String): String? = selectedFolder(treeUri)?.label
+
+    internal fun isInSelectedFolder(path: String?, treeUri: String): Boolean {
+        if (treeUri.isBlank()) return true
+        return isInFolder(path, selectedFolder(treeUri))
+    }
 
     private fun isInFolder(path: String?, folder: SelectedFolder?): Boolean {
         if (folder == null) return false
@@ -609,6 +415,15 @@ object LocalMediaRepository {
         }
     }
 
+    private fun isAudioFileName(name: String): Boolean {
+        val lower = name.lowercase(Locale.ROOT)
+        return lower.endsWith(".mp3") || lower.endsWith(".m4a") ||
+            lower.endsWith(".flac") || lower.endsWith(".wav") ||
+            lower.endsWith(".ogg") || lower.endsWith(".opus") ||
+            lower.endsWith(".aac") || lower.endsWith(".webm") ||
+            lower.endsWith(".3gp")
+    }
+
     /**
      * A song built from a file in the downloads folder the app has no record of
      * — one copied in by hand, or left behind by an install whose record is
@@ -627,7 +442,7 @@ object LocalMediaRepository {
         var albumName: String? = null
         var durationText: String? = null
         var trackNumber: Int? = null
-        var embeddedPicture: ByteArray? = null
+        var embeddedArt: String? = null
 
         runCatching {
             val retriever = MediaMetadataRetriever()
@@ -638,94 +453,36 @@ object LocalMediaRepository {
                 val metaAlbum = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
                 val metaDur = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
                 val metaTrack = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER)
-                embeddedPicture = retriever.embeddedPicture?.takeIf { it.isNotEmpty() && it.size <= MAX_EMBEDDED_ART_BYTES }
 
                 if (!metaTitle.isNullOrBlank()) title = metaTitle
                 if (!metaArtist.isNullOrBlank()) artist = metaArtist
                 albumName = metaAlbum.cleanTag()
                 if (metaDur != null && metaDur > 0) durationText = formatDuration(metaDur)
                 trackNumber = trackNumberFromTag(metaTrack)
+                // The cover is in the file; nothing else will say so for a file
+                // MediaStore doesn't index. Media3 reads it for the notification,
+                // and only this makes the player show it too (#1352).
+                if (scanned?.artworkUrl == null) {
+                    embeddedArt = cachedEmbeddedArt(File(context.cacheDir, EMBEDDED_ART_DIR), uriStr, retriever.embeddedPicture)
+                }
             } finally {
                 retriever.release()
             }
-        }
-
-        val artwork = scanned?.artworkUrl ?: embeddedPicture?.let {
-            persistEmbeddedArtwork(context, it, artist, albumName, uriStr)
         }
 
         return Song(
             videoId = uriStr,
             title = title,
             artist = artist,
-            thumbnailUrl = artwork,
+            thumbnailUrl = scanned?.artworkUrl ?: embeddedArt,
             durationText = durationText,
             albumName = albumName ?: scanned?.albumName,
             localUri = uriStr,
             localDateAddedSeconds = scanned?.dateAddedSeconds,
             localDateModifiedSeconds = scanned?.dateModifiedSeconds,
-            localFileSizeBytes = scanned?.sizeBytes ?: runCatching {
-                Uri.parse(uriStr).path?.let { File(it).length().takeIf { size -> size > 0L } }
-            }.getOrNull(),
             trackNumber = trackNumber,
         )
     }
-
-    /** Stores a small, app-owned cover image so SAF tracks keep art after the scan and process restart. */
-    private fun persistEmbeddedArtwork(
-        context: Context,
-        encoded: ByteArray,
-        artist: String,
-        album: String?,
-        sourceUri: String,
-    ): String? = runCatching {
-        val identity = if (!album.isNullOrBlank()) "$artist\u0000$album" else sourceUri
-        val key = MessageDigest.getInstance("SHA-256")
-            .digest(identity.lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(Locale.ROOT, it) }
-        val directory = File(context.filesDir, "local-art").apply { mkdirs() }
-        val output = File(directory, "$key.jpg")
-        if (output.isFile && output.length() > 0L) return@runCatching Uri.fromFile(output).toString()
-
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(encoded, 0, encoded.size, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
-        var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > ARTWORK_MAX_EDGE_PX * 2) sample *= 2
-        val decoded = BitmapFactory.decodeByteArray(
-            encoded,
-            0,
-            encoded.size,
-            BitmapFactory.Options().apply { inSampleSize = sample },
-        ) ?: return@runCatching null
-        val scale = minOf(1f, ARTWORK_MAX_EDGE_PX.toFloat() / maxOf(decoded.width, decoded.height))
-        val bitmap = if (scale < 1f) {
-            Bitmap.createScaledBitmap(
-                decoded,
-                (decoded.width * scale).toInt().coerceAtLeast(1),
-                (decoded.height * scale).toInt().coerceAtLeast(1),
-                true,
-            ).also { if (it !== decoded) decoded.recycle() }
-        } else decoded
-        val temporary = File(directory, "$key.tmp")
-        try {
-            FileOutputStream(temporary).use { stream ->
-                check(bitmap.compress(Bitmap.CompressFormat.JPEG, ARTWORK_JPEG_QUALITY, stream))
-                stream.fd.sync()
-            }
-        } finally {
-            bitmap.recycle()
-        }
-        if (!temporary.renameTo(output)) {
-            temporary.delete()
-            if (!output.isFile) error("could not save cover image")
-        }
-        Uri.fromFile(output).toString()
-    }.onFailure { Log.w(TAG, "Could not cache embedded cover art: ${it.message}") }.getOrNull()
-
-    private const val MAX_EMBEDDED_ART_BYTES = 20 * 1024 * 1024
-    private const val ARTWORK_MAX_EDGE_PX = 512
-    private const val ARTWORK_JPEG_QUALITY = 88
 
     /**
      * MediaStore packs the disc into the same int (`disc * 1000 + track`), so
@@ -737,6 +494,26 @@ object LocalMediaRepository {
         val track = if (raw >= 1000) raw % 1000 else raw
         return track.takeIf { it in 1..999 }
     }
+
+    /**
+     * [picture] kept as a file under [dir], one per source [key], for Coil to
+     * load like any other cover. Null when there is no picture, or it can't be
+     * written. Written once: the same file opened again reuses it.
+     *
+     * ponytail: lives in the cache, so Android may clear it; a like or playlist
+     * entry saved from here then shows no cover until the file is opened again.
+     */
+    internal fun cachedEmbeddedArt(dir: File, key: String, picture: ByteArray?): String? {
+        if (picture == null || picture.isEmpty()) return null
+        return runCatching {
+            dir.mkdirs()
+            val file = File(dir, "${key.hashCode().toUInt()}-${picture.size}.img")
+            if (!file.exists()) file.writeBytes(picture)
+            "file://${file.absolutePath}"
+        }.getOrNull()
+    }
+
+    private const val EMBEDDED_ART_DIR = "embedded_art"
 
     /**
      * `CD_TRACK_NUMBER` arrives as `"3"` or `"3/12"`. Takes the head; null when

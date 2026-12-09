@@ -5,6 +5,8 @@ import com.nejuni.juni.data.model.durationMillis
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.min
 
 /**
@@ -79,7 +81,7 @@ object ListeningRecorder {
         val counts = !playCounted && playedThisTrack >= threshold
         if (counts) playCounted = true
 
-        ListeningStats.record(song, step, counts)
+        ListeningStats.record(enriched(song), step, counts)
 
         if (++samplesSinceFlush >= FLUSH_EVERY) {
             samplesSinceFlush = 0
@@ -124,6 +126,10 @@ object ListeningRecorder {
      * One request per track, kept for the life of the process, and the answer is
      * cached a second time by the repository itself.
      */
+    private val extras = ConcurrentHashMap<String, Song>()
+
+    /** Ids already sent for, so a track on repeat is asked about once. */
+    private val asked = ConcurrentHashMap.newKeySet<String>()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -135,6 +141,7 @@ object ListeningRecorder {
      * seconds missing from the album chart, and blocking the sampler on a
      * network call would be a few seconds missing from everything.
      */
+    private fun enriched(song: Song): Song = song
 
     /**
      * The most a single tick may contribute.
@@ -154,4 +161,6 @@ object ListeningRecorder {
     /** Six ticks — about half a minute of listening between disk writes. */
     private const val FLUSH_EVERY = 6
 
+    /** What a YouTube video id looks like, and nothing else this app plays does. */
+    private const val YOUTUBE_ID_LENGTH = 11
 }

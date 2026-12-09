@@ -26,6 +26,8 @@ data class LocalGroup(
     val type: BrowseType,
     /** In the release's own order — see [sortedForAlbum]. */
     val songs: List<Song>,
+    /** The record this was downloaded whole under; null for a tag grouping. */
+    val downloadId: String? = null,
 )
 
 /**
@@ -122,17 +124,18 @@ object LocalGroups {
     fun albumsOf(
         folderId: String,
         songs: List<Song>,
-    ): List<LocalGroup> =
-        songs
+    ): List<LocalGroup> {
+        val derived = songs
             .groupBy { it.albumName }
             .mapNotNull { (name, group) ->
                 // Null is every track that never said what release it was off,
-                // and there is no row to draw for "no album" â€” those are the
+                // and there is no row to draw for "no album" — those are the
                 // Songs tab's and nothing else's.
                 if (name == null) return@mapNotNull null
                 album(folderId, name, group)
             }
-            .sortedBy { it.title.lowercase(Locale.ROOT) }
+        return derived.sortedBy { it.title.lowercase(Locale.ROOT) }
+    }
 
     /**
      * The Artists tab, by name. No cover of their own: a track's sleeve is not
@@ -241,10 +244,7 @@ fun List<Song>.sortedForLibrary(order: LocalMusicSort): List<Song> = when (order
         compareByDescending<Song> { it.localDateModifiedSeconds ?: Long.MIN_VALUE }
             .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title },
     )
-    LocalMusicSort.SIZE_DESC -> sortedWith(
-        compareByDescending<Song> { it.localFileSizeBytes ?: 0L }
-            .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title },
-    )
+    LocalMusicSort.SIZE_DESC -> sortedByTitle()
 }
 
 private fun List<Song>.sortedByTitle(): List<Song> =

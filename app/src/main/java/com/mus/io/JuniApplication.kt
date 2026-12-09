@@ -73,6 +73,7 @@ class JuniApplication : Application(), SingletonImageLoader.Factory {
         // The per-app language picker.
         // Full tag (zh-Hant / zh-Hans preserved).
         AppSettings.init(this)
+        com.nejuni.juni.data.scrobbling.ScrobbleRetry.install(this)
         // This edition is fully local: do not restore online integrations
         // that may have been enabled in an older install.
         StartupTrace.log("app", "settings")

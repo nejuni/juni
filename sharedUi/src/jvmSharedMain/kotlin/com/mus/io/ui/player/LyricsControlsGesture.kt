@@ -96,7 +96,7 @@ internal fun Modifier.revealLyricsControlsOnTap(
 }
 
 /**
- * Toggle Canvas Canvas controls from an unhandled video tap.
+ * Toggle Spotify Canvas controls from an unhandled video tap.
  *
  * Unlike [revealLyricsControlsOnTap], this observes at the final pointer pass
  * and never consumes the gesture. The compact title/artist row remains on
@@ -105,7 +105,7 @@ internal fun Modifier.revealLyricsControlsOnTap(
  * that no child claimed can show or hide the full control deck.
  */
 @Composable
-internal fun Modifier.toggleCanvasControlsOnTap(
+internal fun Modifier.toggleSpotifyCanvasControlsOnTap(
     enabled: Boolean,
     onToggle: () -> Unit,
 ): Modifier {

@@ -92,6 +92,7 @@ fun BrowseActionsMenu(
     modifier: Modifier = Modifier,
     onPlay: (() -> Unit)? = null,
     onShuffle: (() -> Unit)? = null,
+    onAddToPlaylists: (() -> Unit)? = null,
     /** Null where the menu was opened from the page it would navigate to. */
     onOpen: (() -> Unit)? = null,
     /**
@@ -147,6 +148,9 @@ fun BrowseActionsMenu(
         ) {
             onPlay?.let { ActionRow(SfIcons.Play, stringResource(R.string.play), onClick = it) }
             onShuffle?.let { ActionRow(SfIcons.Shuffle, stringResource(R.string.shuffle), onClick = it) }
+            onAddToPlaylists?.let {
+                ActionRow(SfIcons.AddToPlaylist, stringResource(R.string.add_to_playlist), onClick = it)
+            }
             ActionRow(
                 SfIcons.PlayNext,
                 stringResource(R.string.play_next),

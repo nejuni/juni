@@ -55,6 +55,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nejuni.juni.data.settings.AppSettings
+import com.nejuni.juni.ui.theme.LocalJuniGlassConfig
+import com.nejuni.juni.ui.theme.PureLiquidTokens
 import com.nejuni.juni.ui.haptics.Haptic
 import com.nejuni.juni.ui.haptics.rememberHaptics
 import dev.chrisbanes.haze.HazeState
@@ -189,10 +191,9 @@ fun FloatingBottomBar(
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val useGlass = LocalLiquidGlassEnabled.current && isGlassSupported()
     val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
-    // The glass settle is exactly the motion "reduce animation" promises to
-    // drop — snapping both the indicator's travel and the glyph's pop to
-    // their target leaves the tap itself instant rather than eased.
-    val glassSpec: AnimationSpec<Float> = if (reduceAnimation) snap() else GlassSpring
+    val glassCfg = LocalJuniGlassConfig.current
+    val snapMotion = reduceAnimation || !glassCfg.allowDockAnimation
+    val glassSpec: AnimationSpec<Float> = if (snapMotion) snap() else GlassSpring
 
     var dragOffset by remember { mutableFloatStateOf(0f) }
     val haptics = rememberHaptics()
@@ -286,7 +287,22 @@ fun FloatingBottomBar(
                         scaleY = 1f - lag * STRETCH * SQUASH
                     }
                     .clip(pillShape)
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                    .background(
+                        PureLiquidTokens.pillBg(
+                            PureLiquidTokens.accent(glassCfg.dark),
+                            active = true,
+                            config = glassCfg,
+                        ),
+                    )
+                    .border(
+                        0.75.dp,
+                        PureLiquidTokens.pillBorder(
+                            PureLiquidTokens.accent(glassCfg.dark),
+                            active = true,
+                            config = glassCfg,
+                        ),
+                        pillShape,
+                    ),
             )
         }
 

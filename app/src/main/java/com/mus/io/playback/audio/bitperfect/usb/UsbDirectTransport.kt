@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 Juni Project
+ * Copyright (C) 2026 BitChord Project
  *
  * Adapted from Mornye (https://github.com/mornyeapp/Mornye),
  * android/app/src/main/kotlin/com/zarz/mornye/UsbDirectPlayback.kt,
@@ -20,10 +20,10 @@ import java.nio.ByteBuffer
 /** JNI over `usb_transport.cpp`. Handles are opaque ids, never pointers. */
 internal object UsbDirectNative {
     init {
-        System.loadLibrary("bit_usb")
+        System.loadLibrary("bitchord_usb")
     }
 
-    /** [candidates] holds 17 values per candidate, in preference order. */
+    /** [candidates] holds [CANDIDATE_INTS] values per candidate, in preference order. */
     external fun open(fd: Int, candidates: IntArray): Long
     external fun chosen(handle: Long): Int
     external fun capacity(handle: Long): Int
@@ -33,6 +33,8 @@ internal object UsbDirectNative {
     external fun frames(handle: Long): Long
     external fun control(handle: Long, input: Boolean, request: Int, value: Int, index: Int, data: ByteArray): ByteArray
     external fun close(handle: Long)
+
+    const val CANDIDATE_INTS = 17
 
     fun encode(plans: List<UsbDescriptors.Plan>): IntArray = plans.flatMap { plan ->
         val a = plan.alternate
@@ -66,6 +68,7 @@ internal class UsbDirectTransport private constructor(
     private val connection: UsbDeviceConnection,
     private var handle: Long,
     val usbDeviceId: Int,
+    val usbVolumeKey: String?,
     override val deviceName: String,
     private val format: UsbDescriptors.OutputFormat,
     private val volumeControl: UsbVolume.Volume?,
@@ -83,7 +86,7 @@ internal class UsbDirectTransport private constructor(
     @Volatile private var failure: String? = null
     private var lastFrames = 0L
 
-    private val control: UsbControl = UsbControl { input, request, value, index, data ->
+    private val control = UsbControl { input, request, value, index, data ->
         val reply = UsbDirectNative.control(handle, input, request, value, index, data)
         if (input) reply.copyInto(data)
     }
@@ -183,12 +186,27 @@ internal class UsbDirectTransport private constructor(
                     ?.let { feature -> runCatching { UsbVolume.Volume.open(control, feature) }.getOrNull() }
                 if (volume == null && !allowFixedVolume) throw BitPerfectTransportException("volume_unavailable")
                 if (volume != null && rememberedDb != null) {
-                    runCatching { volume.set(control, minOf(rememberedDb, volume.snapshot.restoreLimitDb)) }
+                    // A remembered level is now persisted across sessions, so it
+                    // can predate a firmware or range change. Lift it into the
+                    // DAC's range first: below-range is a refusal [set] throws on,
+                    // and it would otherwise fail every open of this DAC. The
+                    // restore ceiling still wins, so this never raises the level.
+                    val snapshot = volume.snapshot
+                    val target = minOf(maxOf(rememberedDb, snapshot.minDb), snapshot.restoreLimitDb)
+                    try {
+                        volume.set(control, target)
+                    } catch (error: Throwable) {
+                        // Startup attenuation already succeeded; never leave the
+                        // DAC quieter because the remembered level was refused.
+                        runCatching { volume.restore(control) }
+                        throw BitPerfectTransportException("volume_restore", error)
+                    }
                 }
                 return UsbDirectTransport(
                     connection = connection,
                     handle = handle,
                     usbDeviceId = device.deviceId,
+                    usbVolumeKey = runCatching { UsbVolumeIdentity.stableKey(device.serialNumber) }.getOrNull(),
                     deviceName = device.productName?.takeIf { it.isNotBlank() } ?: "USB audio",
                     format = plan.format,
                     volumeControl = volume,

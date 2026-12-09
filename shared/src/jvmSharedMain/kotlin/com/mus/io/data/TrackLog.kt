@@ -24,7 +24,7 @@ import kotlin.coroutines.CoroutineContext
  *
  * The obvious implementation shells out to `logcat`, and it works. But from
  * Android 13 an app that does so trips a system consent dialog — *"Allow
- * bit to access all device logs?"* — which appears whenever the process
+ * BitChord to access all device logs?"* — which appears whenever the process
  * happens to spawn, asks for far more than this needs, and puts every other
  * app's output within reach of a paste made from a music player. None of that
  * is a reasonable price for a debug button.
@@ -53,8 +53,31 @@ import kotlin.coroutines.CoroutineContext
  * song's log almost every time.
  *
  * Call [d], [w] and [e] exactly where `Log.d`/`w`/`e` would go; they forward
- * to logcat as well, so `adb logcat -s bit` is unchanged.
+ * to logcat as well, so `adb logcat -s BitChord` is unchanged.
  */
+/**
+ * Copy Log is shared, pasted into issue reports and sent to maintainers.
+ * Signed media URLs and auth headers must not travel with it.
+ */
+internal fun redactSensitive(message: String): String {
+    var out = message
+    for (pattern in REDACTIONS) out = pattern.replace(out, "$1<redacted>")
+    return out
+}
+
+/**
+ * Compiled once: every TrackLog line runs through these, playback included.
+ * `lsig` is googlevideo's second signature; header values run to end of line.
+ */
+private val REDACTIONS = listOf(
+    Regex(
+        """(?i)([?&](?:access_token|token|sig|lsig|signature|api_?key|key|auth|proof|cookie|pot|session|secret|code|password)=)[^&\s]+""",
+    ),
+    Regex("""(?i)(authorization:\s*(?:bearer|token|basic)\s+)[^\s,]+"""),
+    Regex("""(?i)(x-bitchord-(?:token|proof):\s*)[^\s,]+"""),
+    Regex("""(?i)((?:set-)?cookie:\s*)[^\r\n]+"""),
+)
+
 object TrackLog {
     /**
      * Where each line is echoed as it is logged — logcat on the phone's debug
@@ -63,6 +86,9 @@ object TrackLog {
     @Volatile
     var echo: ((level: Char, tag: String, message: String, error: Throwable?) -> Unit)? = null
 
+    /** The exported header's line on which sources may stand in for YouTube, where there is one. */
+    @Volatile
+    var sourcesLine: () -> String? = { null }
 
     /** The platform's own closing lines for an exported log's header — the build, the device. */
     @Volatile
@@ -76,34 +102,48 @@ object TrackLog {
     // record(), which is what Copy Log actually depends on.
 
     fun d(tag: String, message: String, about: String? = working.get()) {
-        echo?.invoke('D', tag, message, null)
-        record('D', message, about)
+        val safe = redactSensitive(message)
+        echo?.invoke('D', tag, safe, null)
+        record('D', safe, about)
     }
 
     fun i(tag: String, message: String, about: String? = working.get()) {
-        echo?.invoke('I', tag, message, null)
-        record('I', message, about)
+        val safe = redactSensitive(message)
+        echo?.invoke('I', tag, safe, null)
+        record('I', safe, about)
     }
 
     fun w(tag: String, message: String, about: String? = working.get()) {
-        echo?.invoke('W', tag, message, null)
-        record('W', message, about)
+        val safe = redactSensitive(message)
+        echo?.invoke('W', tag, safe, null)
+        record('W', safe, about)
     }
 
     fun w(tag: String, message: String, error: Throwable, about: String? = working.get()) {
-        echo?.invoke('W', tag, message, error)
-        record('W', "$message\n${error.stackTraceToString()}", about)
+        val safe = redactSensitive(message)
+        echo?.invoke('W', tag, safe, error)
+        record('W', withTrace(message, error), about)
     }
 
     fun e(tag: String, message: String, about: String? = working.get()) {
-        echo?.invoke('E', tag, message, null)
-        record('E', message, about)
+        val safe = redactSensitive(message)
+        echo?.invoke('E', tag, safe, null)
+        record('E', safe, about)
     }
 
     fun e(tag: String, message: String, error: Throwable, about: String? = working.get()) {
-        echo?.invoke('E', tag, message, error)
-        record('E', "$message\n${error.stackTraceToString()}", about)
+        val safe = redactSensitive(message)
+        echo?.invoke('E', tag, safe, error)
+        record('E', withTrace(message, error), about)
     }
+
+    /**
+     * The line recorded for a message with an error: redacted as a whole,
+     * trace included — exception messages are where full signed URLs land
+     * (a data source's HTTP error carries the request URL).
+     */
+    internal fun withTrace(message: String, error: Throwable): String =
+        redactSensitive("$message\n${error.stackTraceToString()}")
 
     // ── Whose line is it ────────────────────────────────────────────────────
 
@@ -226,9 +266,10 @@ object TrackLog {
         count: Int,
         elsewhere: Int,
     ) = buildString {
-        appendLine("Juni log — ${song.title} — ${song.artist}")
+        appendLine("BitChord log — ${song.title} — ${song.artist}")
         appendLine("id=${song.videoId} duration=${song.durationText ?: "?"} album=${song.albumName ?: "?"}")
         appendLine("playing: ${stats.describe()}")
+        sourcesLine()?.let(::appendLine)
         appendLine(
             "window: ${from?.let { CLOCK.format(Date(it)) } ?: "everything held"} → " +
                 "${CLOCK.format(Date())} ($count lines" +

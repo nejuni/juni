@@ -67,75 +67,12 @@ fun IosSwitch(
     enabled: Boolean = true,
     @Suppress("UNUSED_PARAMETER") colors: SwitchColors? = null,
 ) {
-    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val position by animateFloatAsState(
-        targetValue = if (checked) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = 700f),
-        label = "iosSwitchThumb",
+    LiquidSwitch(
+        checked = checked,
+        onCheckedChange = { next -> onCheckedChange?.invoke(next) },
+        modifier = modifier,
+        enabled = enabled && onCheckedChange != null,
     )
-    val stretch by animateFloatAsState(
-        targetValue = if (pressed) 1.18f else 1f,
-        animationSpec = spring(dampingRatio = 0.7f, stiffness = 900f),
-        label = "iosSwitchStretch",
-    )
-    val track by animateColorAsState(
-        targetValue = when {
-            checked && dark -> Color(0xFF30D158)
-            checked -> Color(0xFF34C759)
-            else -> Color(0xFF8E8E93).copy(alpha = if (dark) 0.36f else 0.22f)
-        },
-        label = "iosSwitchTrack",
-    )
-    val ltr = LocalLayoutDirection.current == LayoutDirection.Ltr
-
-    val haptics = rememberHaptics()
-    // Skips the first run, so a switch scrolling into view stays quiet.
-    var settled by remember { mutableStateOf(false) }
-    LaunchedEffect(checked) {
-        if (settled) haptics.play(if (checked) Haptic.ToggleOn else Haptic.ToggleOff)
-        settled = true
-    }
-
-    Box(
-        modifier = modifier
-            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
-            .then(
-                if (onCheckedChange != null) {
-                    Modifier.minimumInteractiveComponentSize().toggleable(
-                        value = checked,
-                        enabled = enabled,
-                        interactionSource = interaction,
-                        indication = null,
-                        role = Role.Switch,
-                        onValueChange = onCheckedChange,
-                    )
-                } else {
-                    Modifier
-                },
-            )
-            .size(TrackWidth, TrackHeight)
-            .clip(CircleShape)
-            .background(track),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Box(
-            Modifier
-                .graphicsLayer {
-                    val travel = (TrackWidth - ThumbWidth - ThumbPadding * 2).toPx()
-                    val x = ThumbPadding.toPx() + travel * position
-                    translationX = if (ltr) x else -x
-                    // Grows from the edge it is leaving, so the stretch reads
-                    // as reaching toward the other side.
-                    transformOrigin = TransformOrigin(if (checked == ltr) 1f else 0f, 0.5f)
-                    scaleX = stretch
-                }
-                .size(ThumbWidth, ThumbHeight)
-                .shadow(2.dp, CircleShape)
-                .background(Color.White, CircleShape),
-        )
-    }
 }
 
 private val TrackWidth = 64.dp

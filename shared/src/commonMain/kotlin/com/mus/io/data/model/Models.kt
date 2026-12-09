@@ -10,6 +10,14 @@ enum class QueueTier {
     AUTOPLAY,
 }
 
+/** Identity of one occurrence in a live queue, independent of its timeline index. */
+data class QueueEntryIdentity(
+    val mediaId: String,
+    val queueEntryId: String?,
+    /** Zero-based occurrence among entries with the same media and queue-entry ids. */
+    val occurrence: Int,
+)
+
 /**
  * One credited artist, as YouTube Music itself states them.
  *
@@ -50,7 +58,7 @@ data class Song(
     val isVideo: Boolean = false,
     /**
      * True for a video upload and for its manually selected catalogue match.
-     * The latter remains video-origin so playback policies such as playback policies do
+     * The latter remains video-origin so playback policies such as AutoMix do
      * not mistake a converted video for a normal music track.
      */
     val isVideoOrigin: Boolean = isVideo,
@@ -80,7 +88,7 @@ data class Song(
      * Explicit content or file URI for local device tracks or downloaded audio.
      */
     val localUri: String? = null,
-    /** A premium rendition marker recorded by bit for its Downloads list. */
+    /** A premium rendition marker recorded by BitChord for its Downloads list. */
     val downloadFormat: String? = null,
     /**
      * Real filesystem path backing [localUri], when MediaStore exposes one.
@@ -91,15 +99,7 @@ data class Song(
     /** MediaStore timestamps used only to sort device and downloaded libraries. */
     val localDateAddedSeconds: Long? = null,
     val localDateModifiedSeconds: Long? = null,
-    /**
-     * Track number within its album, from the file's own tags (`TRACK` in
-     * MediaStore, `CD_TRACK_NUMBER` via retriever). Null when the tags don't
-     * say — remote catalogue rows never carry one.
-     *
-     * Lets a local album list in release order instead of whatever the library
-     * sort left standing, and lets its rows show the release's own numbers
-     * rather than their position in that list.
-     */
+    val localFileSizeBytes: Long? = null,
     val trackNumber: Int? = null,
     /**
      * What a non-YouTube source says it can serve this recording at, as one of
@@ -135,8 +135,12 @@ data class Song(
     val playbackSourceType: PlaybackSourceType? = null,
     /** Browse id for an album, playlist, or other source page. */
     val playbackSourceId: String? = null,
-    /** File size in bytes, populated for audio rows available on this device. */
-    val localFileSizeBytes: Long? = null,
+    /**
+     * Feedback token extracted from the watch-queue row's menu — used to remove
+     * this entry from the account's listening history on YouTube Music. Null on
+     * non-history rows (e.g. search results, library).
+     */
+    val feedbackToken: String? = null,
 ) {
     /** Legacy derived property: true if and only if [queueTier] is [QueueTier.AUTOPLAY]. */
     val fromAutoplay: Boolean get() = queueTier == QueueTier.AUTOPLAY
@@ -168,7 +172,6 @@ data class Song(
         playbackSource: String? = null,
         playbackSourceType: PlaybackSourceType? = null,
         playbackSourceId: String? = null,
-        localFileSizeBytes: Long? = null,
     ) : this(
         videoId = videoId,
         title = title,
@@ -190,7 +193,6 @@ data class Song(
         localPath = localPath,
         localDateAddedSeconds = localDateAddedSeconds,
         localDateModifiedSeconds = localDateModifiedSeconds,
-        localFileSizeBytes = localFileSizeBytes,
         trackNumber = trackNumber,
         sourceQuality = sourceQuality,
         isExplicit = isExplicit,
@@ -301,10 +303,10 @@ fun String?.durationMillis(): Long {
 fun String?.artworkAt(px: Int): String? {
     if (this == null) return null
     val sized = this.replace(SIZE_HINT, "w$px-h$px")
-    return if (isGoogleImageHost(this)) {
-        sized.replace(PARAM_SIZE_HINT, "=s$px")
-    } else {
-        sized
+    return when {
+        isGoogleImageHost(this) -> sized.replace(PARAM_SIZE_HINT, "=s$px")
+        isYouTubeThumbnailHost(this) -> upgradeYouTubeThumbnail(sized, px)
+        else -> sized
     }
 }
 
@@ -318,6 +320,61 @@ private fun isGoogleImageHost(url: String): Boolean {
     return host == "ggpht.com" || host.endsWith(".ggpht.com") ||
         host == "googleusercontent.com" || host.endsWith(".googleusercontent.com")
 }
+
+internal fun isYouTubeThumbnailHost(url: String): Boolean {
+    val host = url.substringAfter("://", "")
+        .ifEmpty { url.substringAfter("//", "") }
+        .substringBefore('/')
+        .substringBefore(':')
+        .substringBefore('?')
+        .lowercase()
+    return host == "i.ytimg.com" || host.endsWith(".ytimg.com") ||
+        host == "img.youtube.com" || host.endsWith(".youtube.com")
+}
+
+/** YouTube's thumbnail renditions, smallest to largest. Every video has `hqdefault`. */
+private val YT_THUMB_NAME_REGEX = Regex("/(default|mqdefault|hqdefault|sddefault|hq720|maxresdefault)\\.([a-zA-Z0-9]+)")
+
+/** The renditions an old or low-resolution upload doesn't have: each answers 404 for it. */
+private val YT_UPGRADED_RENDITIONS = setOf("sddefault", "hq720", "maxresdefault")
+
+internal fun upgradeYouTubeThumbnail(url: String, px: Int): String {
+    val match = YT_THUMB_NAME_REGEX.find(url) ?: return url
+    val current = match.groupValues[1]
+    val target = when {
+        px >= 480 -> "maxresdefault"
+        px >= 240 -> "sddefault"
+        // A row keeps the small copy it came with, but an upgraded URL — one
+        // read back off the lock screen's artwork, say — comes back down to
+        // the one every video has, rather than a list row loading a 1280px
+        // cover, or nothing, where the video has no such size.
+        current in YT_UPGRADED_RENDITIONS -> "hqdefault"
+        else -> return url
+    }
+    return if (target == current) url else withRendition(url, match, target)
+}
+
+/**
+ * The copy every YouTube video has, for a thumbnail [artworkAt] asked a larger
+ * rendition of; null when [url] is no such thumbnail. Old and low-resolution
+ * uploads have no `sddefault` or `maxresdefault` (YouTube answers 404), so
+ * whatever loads one of those needs this to fall back on — and a loader that
+ * can't fall back should be handed this instead.
+ */
+fun youTubeThumbnailFallback(url: String): String? {
+    if (!isYouTubeThumbnailHost(url)) return null
+    val match = YT_THUMB_NAME_REGEX.find(url) ?: return null
+    if (match.groupValues[1] !in YT_UPGRADED_RENDITIONS) return null
+    return withRendition(url, match, "hqdefault")
+}
+
+/**
+ * [url] naming [rendition] instead. The query (`sqp=…&rs=…`) is dropped: it
+ * signs the rendition it came with, and the bare path serves any of them.
+ */
+private fun withRendition(url: String, match: MatchResult, rendition: String): String =
+    (url.substring(0, match.range.first) + "/$rendition.${match.groupValues[2]}" + url.substring(match.range.last + 1))
+        .substringBefore('?')
 
 private val SIZE_HINT = Regex("""w\d+-h\d+""")
 private val PARAM_SIZE_HINT = Regex("""=s\d+""")
@@ -355,6 +412,9 @@ const val NOTIFICATION_ART_PX = 544
  */
 const val PLAYER_ART_PX = 1200
 
+/** Memory-cache namespace shared by the player and same-resolution widgets. */
+const val PLAYER_ART_MEMORY_CACHE_KEY_EXTRA = "bitchord_player_art_px"
+
 enum class BrowseType { ALBUM, ARTIST, PLAYLIST, OTHER }
 
 /** A queue-level origin shown above Now Playing, in the style of Spotify. */
@@ -369,8 +429,37 @@ enum class PlaybackSourceType {
     QUEUE,
 }
 
+/** A non-track search result: album, artist or playlist. */
+data class BrowseItem(
+    val browseId: String,
+    val title: String,
+    val subtitle: String,
+    val thumbnailUrl: String?,
+    val type: BrowseType,
+)
 
+/** Search rows are heterogeneous once filters other than "Songs" are used. */
+sealed interface SearchResult {
+    /** The promoted card returned only at the head of an unfiltered search. */
+    data class TopTrack(val song: Song) : SearchResult
+    data class Track(val song: Song) : SearchResult
+    data class Browse(val item: BrowseItem) : SearchResult
+}
 
+enum class SearchFilter(
+    val label: String,
+    val params: String?,
+    val requiresAuth: Boolean = false,
+) {
+    /** YouTube Music's mixed search page: songs, artists, albums and playlists. */
+    ALL("All", null),
+    SONGS("Songs", "EgWKAQIIAWoKEAkQChAFEAMQBA=="),
+    VIDEOS("Videos", "EgWKAQIQAWoKEAkQChAFEAMQBA=="),
+    ALBUMS("Albums", "EgWKAQIYAWoKEAkQChAFEAMQBA=="),
+    ARTISTS("Artists", "EgWKAQIgAWoKEAkQChAFEAMQBA=="),
+    PLAYLISTS("Playlists", "EgWKAQIoAWoKEAkQChAFEAMQBA=="),
+    LIBRARY("Library", "agIYBA==", requiresAuth = true);
+}
 
 /** A card in a home-feed carousel: either a track (videoId) or an album/playlist (browseId). */
 data class ShelfItem(
@@ -386,16 +475,163 @@ data class ShelfItem(
     val isVideo: Boolean = false,
 )
 
+/**
+ * A "Mixed for you" card and its English title, which is what says what kind
+ * of mix it is whatever language [item] is shown in — see
+ * [com.nejuni.juni.data.YtMusicRepository.mixedForYouKeyed].
+ */
+data class KeyedMix(val item: ShelfItem, val englishTitle: String)
+
 /** How a shelf's items are laid out — the web player's `ShelfLayout`, by the same rules. */
+enum class ShelfLayout {
+    /** Square cards in one scrolling row. */
+    CARDS,
 
+    /** Track rows, four to a column — Quick picks, Listen again, Recents. */
+    LIST,
 
+    /** Widescreen cards for music videos. */
+    VIDEO,
+}
 
+/** The signed-in Google account, as YouTube Music reports it. */
+data class Account(
+    val name: String,
+    val email: String,
+    val thumbnailUrl: String?,
+)
 
+/**
+ * One identity the signed-in session can act as: the Google account's own
+ * channel, plus any brand channel it owns.
+ *
+ * A brand channel is a separate YouTube identity attached to the same login,
+ * and YouTube Music treats it as a separate listener — its own library, likes,
+ * history and recommendations. Nothing in the cookie says which one is meant,
+ * so a client that never asks gets whichever one the web player happens to
+ * default to, which is why a listener whose music lives on a brand channel
+ * signs in and is shown a stranger's account.
+ *
+ * @param pageId `X-Goog-PageId`. Null for the account's own channel, which is
+ *   not a delegated page and must not be given one.
+ * @param dataSyncId `context.user.onBehalfOfUser`, taken from the switcher's
+ *   `datasyncIdToken` — never guessed, since Google answers one it cannot tie
+ *   to the session with 401.
+ */
+data class AccountChannel(
+    val name: String,
+    val subtitle: String,
+    val thumbnailUrl: String?,
+    val pageId: String?,
+    val dataSyncId: String?,
+    /** Whether YouTube's own switcher marks this as the session's active one. */
+    val activeOnWeb: Boolean,
+) {
+    /** Identity of the selection, stable across refetches of the list. */
+    val key: String get() = pageId ?: dataSyncId ?: name
+}
 
+data class HomeShelf(
+    val title: String,
+    val items: List<ShelfItem>,
+    /** YouTube's "strapline" — the grey line Apple Music runs under a heading. */
+    val subtitle: String = "",
+    val moreBrowseId: String? = null,
+    val moreParams: String? = null,
+    val layout: ShelfLayout = ShelfLayout.CARDS,
+)
 
+/** These shelves without their music videos, and without any shelf that leaves empty. */
+fun List<HomeShelf>.withoutVideos(): List<HomeShelf> = mapNotNull { shelf ->
+    if (shelf.layout == ShelfLayout.VIDEO) return@mapNotNull null
+    val items = shelf.items.filterNot { it.isVideo }
+    if (items.isEmpty()) null else shelf.copy(items = items)
+}
 
+/**
+ * The layout a shelf of [items] gets, as the web player decides it: rows when
+ * YouTube itself listed tracks as rows (or the shelf is Listen again, which the
+ * web player shows that way), widescreen cards when most of it is videos.
+ */
+fun shelfLayoutFor(title: String, items: List<ShelfItem>, fromList: Boolean): ShelfLayout {
+    if (items.isEmpty()) return ShelfLayout.CARDS
+    val first = items.first()
+    if (fromList && first.videoId != null) return ShelfLayout.LIST
+    if (title.trim().equals("Listen again", ignoreCase = true)) return ShelfLayout.LIST
+    if (items.count { it.isVideo } * 2 > items.size) return ShelfLayout.VIDEO
+    return ShelfLayout.CARDS
+}
 
+/**
+ * These shelves minus any that mostly repeat one already on the page, or one earlier in this
+ * batch. YouTube serves the same new releases from FEmusic_new_releases ("Albums & singles") and
+ * FEmusic_explore ("New albums & singles"), lightly reordered under a different heading, so a
+ * title check alone lets both through.
+ *
+ * Only browsable items (albums, playlists, artists) are compared. Song shelves overlap on
+ * purpose: Recents and YouTube's own "Listen again" share tracks but rank them differently.
+ */
+fun List<HomeShelf>.withoutRepeatsOf(existing: List<HomeShelf>): List<HomeShelf> {
+    val shown = existing.toMutableList()
+    return filter { shelf ->
+        val keys = shelf.browseKeys()
+        val repeat = keys.isNotEmpty() && shown.any { other ->
+            val shared = other.browseKeys().count { it in keys }
+            shared > 0 && shared >= REPEAT_SHELF_SHARE * minOf(shelf.items.size, other.items.size)
+        }
+        if (!repeat) shown += shelf
+        !repeat
+    }
+}
 
+/** Share of the smaller shelf's items both must hold for one to count as a repeat of the other. */
+private const val REPEAT_SHELF_SHARE = 0.6
+
+private fun HomeShelf.browseKeys(): Set<String> = items.mapNotNullTo(HashSet()) { it.browseId }
+
+/** A page of the Home feed, plus the token for the next one — null once exhausted. */
+data class HomeFeed(
+    val shelves: List<HomeShelf>,
+    val continuation: String?,
+)
+
+/** One server-defined group of the buttons shown on Explore. */
+data class MoodGenreSection(
+    val title: String,
+    val items: List<MoodGenre>,
+)
+
+/** A mood or genre button and the exact browse request that it represents. */
+data class MoodGenre(
+    val title: String,
+    val browseId: String,
+    val params: String?,
+    /** First real cover from the category's playlist shelves, loaded in the background. */
+    val thumbnailUrl: String? = null,
+    /** YouTube Music's own stripe colour for the button, as ARGB; null when the button carries none. */
+    val stripeColor: Long? = null,
+)
+
+/**
+ * The signed-in library, as YouTube Music splits it: the auto-generated Liked
+ * Music playlist, the tracks explicitly added to the library, and a shelf per
+ * saved collection (playlists, albums, artists, subscriptions, podcasts).
+ */
+data class LibraryPage(
+    val likedSongs: List<Song>,
+    val librarySongs: List<Song>,
+    val shelves: List<HomeShelf>,
+    /**
+     * The continuation token behind [likedSongs]' first page, when Liked Music
+     * has more tracks than that one page held. Consumed by whoever owns the
+     * library's lifecycle to finish syncing the liked collection into
+     * [com.nejuni.juni.data.LikeState]; never stored as page state.
+     */
+    val likedContinuation: String? = null,
+) {
+    val isEmpty: Boolean
+        get() = likedSongs.isEmpty() && librarySongs.isEmpty() && shelves.isEmpty()
+}
 
 /** A browsed album / artist / playlist page. */
 data class DetailPage(
@@ -407,37 +643,85 @@ data class DetailPage(
     val type: BrowseType = BrowseType.OTHER,
     /** Continuation behind the currently visible songs, if the listing can grow. */
     val continuation: String? = null,
+    /** Albums / singles carousels, populated for artist pages. */
+    val sections: List<HomeShelf> = emptyList(),
+    /**
+     * Tracks YouTube offers to round out a playlist but that were never
+     * added — see [com.nejuni.juni.data.innertube.InnertubeParser.parsePlaylistShelf].
+     * Shown as their own section with a button to actually add them, rather
+     * than folded into [songs] where they'd read as the user's own picks.
+     */
+    val suggestedSongs: List<Song> = emptyList(),
+    /**
+     * Whether this release can be saved to the library and whether it already
+     * is — null when the page doesn't offer it at all. Only ever set for an
+     * album or playlist fetched with a session; see [LibraryState].
+     */
+    val library: LibraryState? = null,
+    /**
+     * The editorial blurb YouTube Music writes for a release or an artist —
+     * absent for most playlists, which is also why the "About" section only
+     * ever shows for an album or an artist page.
+     */
+    val description: String? = null,
+    /** "1.2M subscribers" off an artist page's header — see [ArtistPage.subscriberCountText]. */
+    val subscriberCountText: String? = null,
+    /** "3.4M monthly listeners" off an artist page's header. */
+    val monthlyListenerCount: String? = null,
+    /**
+     * Whether this artist's channel can be subscribed to and whether it already
+     * is — null when the page doesn't offer it. Only ever set for an artist page
+     * fetched with a session; see [SubscriptionState].
+     */
+    val subscription: SubscriptionState? = null,
 )
 
+/**
+ * Whether an album or playlist is in the library, and the id that changes that.
+ *
+ * YouTube has no "save" verb for a release: a saved album is a *liked* one, and
+ * what gets liked is the playlist behind the page rather than the browse id the
+ * page was fetched with — an `MPREb…` album is backed by an `OLAK5uy_…`
+ * playlist, and liking the browse id does nothing at all. So the id has to be
+ * read off the page rather than derived from what was asked for.
+ */
+data class LibraryState(
+    val playlistId: String,
+    val saved: Boolean,
+)
 
-/** How a shelf's items are laid out — the web player's `ShelfLayout`, by the same rules. */
-enum class ShelfLayout {
-    /** Rows of tracks. */
-    LIST,
-
-    /** Square album/playlist cards. */
-    CARDS,
-
-    /** Widescreen cards for music videos. */
-    VIDEO,
-}
-
-/** A shelf of cards on an artist page: the albums, singles and videos it links. */
-data class HomeShelf(
-    val title: String,
-    val items: List<ShelfItem>,
-    val subtitle: String = "",
-    val layout: ShelfLayout = ShelfLayout.CARDS,
+/**
+ * Whether an artist's channel is subscribed to, and the channel that changes.
+ *
+ * An artist page is a channel page underneath, and subscribing is the YouTube
+ * verb rather than a Music one: it takes the `UC…` channel id, which is also the
+ * page's own browse id. Read off the header's subscribe button rather than
+ * assumed from the browse id, because the button is also what says whether
+ * YouTube offers the action here at all.
+ */
+data class SubscriptionState(
+    val channelId: String,
+    val subscribed: Boolean,
 )
 
 /** Parsed artist landing page. */
 data class ArtistPage(
     val songs: List<Song>,
+    /** Playlist holding the artist's full song list, when the page links one. */
+    val moreSongsBrowseId: String?,
     val sections: List<HomeShelf>,
     /** The artist's own picture, off the page header. */
     val thumbnailUrl: String? = null,
     /** The single artist this page is for, as the header bills them. */
     val name: String? = null,
+    /** The artist bio YouTube Music writes for the page, when it has one. */
+    val description: String? = null,
+    /** "1.2M subscribers" — the artist's YouTube channel, when subscribed counts are shown. */
+    val subscriberCountText: String? = null,
+    /** "3.4M monthly listeners", off the same header. */
+    val monthlyListenerCount: String? = null,
+    /** The header's subscribe button, when the page carries one. */
+    val subscription: SubscriptionState? = null,
 )
 
 /**
@@ -472,6 +756,28 @@ data class UserPlaylist(
     val browseId: String get() = "VL$playlistId"
 }
 
+/**
+ * The per-track state that only YouTube can answer: its rating, and whether it
+ * is in the library.
+ *
+ * Library membership is not addressable by video id — it is toggled with an
+ * opaque feedback token that YouTube mints per row and per direction, so the
+ * tokens have to be fetched before the action can be offered at all. Both
+ * arrive together on the watch queue's own menu, which is why this is one
+ * lookup rather than two.
+ */
+data class SongMenu(
+    /**
+     * The rating YouTube states on this row, or null when the row states
+     * none — which is common, and is *not* the same as INDIFFERENT. A watch
+     * queue frequently renders without a like button at all, and reading that
+     * silence as "not liked" is how a liked song ends up claiming it isn't.
+     */
+    val likeStatus: LikeStatus?,
+    val inLibrary: Boolean,
+    val addToLibraryToken: String?,
+    val removeFromLibraryToken: String?,
+)
 
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>

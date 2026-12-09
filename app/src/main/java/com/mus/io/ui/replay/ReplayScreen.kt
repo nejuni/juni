@@ -118,6 +118,7 @@ fun ReplayScreen(
     val topSongs = stringResource(R.string.top_songs)
     val topArtists = stringResource(R.string.top_artists)
     val topAlbums = stringResource(R.string.top_albums)
+    val topGenres = stringResource(R.string.top_genres)
 
     // Library cards open this same page, but category cards should land on the
     // corresponding chart rather than making the user find it again. Wait for
@@ -226,6 +227,15 @@ fun ReplayScreen(
                             onOpenAlbum(album.browseId, album.title, album.subtitle, album.artworkUrl)
                         },
                     )
+                    if (summary.genres.isNotEmpty()) {
+                        chart(
+                            key = "genres",
+                            title = topGenres,
+                            rows = summary.genreRows(CHART_LENGTH),
+                            dark = dark,
+                            onClick = {},
+                        )
+                    }
 
                     item("habits") { Habits(summary, dark) }
                     item("share") {
@@ -431,7 +441,10 @@ private fun LazyListScope.chart(
 ) {
     if (rows.isEmpty()) return
     item("$key-title") { SectionTitle(title, dark) }
-    items(rows, key = { "$key-${it.key}" }) { row ->
+    // The rank is in the key so two rows can never share one: a duplicate key
+    // crashes the whole list, and the data behind these rows is years of files
+    // written by older builds.
+    items(rows, key = { "$key-${it.rank}-${it.key}" }) { row ->
         ReplayChartRow(row, circular, dark) { onClick(row.rank - 1) }
     }
     item("$key-gap") { Spacer(Modifier.height(20.dp)) }

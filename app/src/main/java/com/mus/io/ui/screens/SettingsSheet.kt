@@ -17,6 +17,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +37,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.border
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Notes
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
@@ -67,8 +70,12 @@ import androidx.compose.material.icons.rounded.MotionPhotosOff
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.SignalCellularAlt
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.SurroundSound
 import androidx.compose.material.icons.rounded.Tune
@@ -133,10 +140,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
+import com.nejuni.juni.ui.components.JuniGlassBackdrop
+import com.nejuni.juni.ui.components.LiquidPillButton
+import com.nejuni.juni.ui.components.LiquidSegmentedControl
+import com.nejuni.juni.ui.components.LiquidSlider
+import com.nejuni.juni.ui.components.LiquidSwitch
 import com.nejuni.juni.ui.components.PillSegmentedControl
+import com.nejuni.juni.ui.components.liquidPressScale
+import com.nejuni.juni.ui.theme.JuniGlassConfig
+import com.nejuni.juni.ui.theme.LocalJuniGlassConfig
+import com.nejuni.juni.ui.theme.PureLiquidTokens
+import com.nejuni.juni.ui.theme.pureLiquidGlass
 import com.nejuni.juni.ui.components.isGlassSupported
 import com.nejuni.juni.ui.components.languageDisplayNameRes
 import com.nejuni.juni.ui.components.MessageState
@@ -148,6 +166,7 @@ import com.nejuni.juni.data.LocalMediaRepository
 import com.nejuni.juni.data.M3uExporter
 import com.nejuni.juni.data.StartupTrace
 import com.nejuni.juni.data.NerdStats
+import com.nejuni.juni.data.lyrics.translationLanguageName
 import com.nejuni.juni.data.settings.AppSettings
 import com.nejuni.juni.data.settings.OutputPcmMode
 import com.nejuni.juni.data.settings.BitPerfectMode
@@ -172,13 +191,15 @@ import java.util.Locale
  * title. Anything with more than two choices opens a sheet rather than pushing
  * a row of chips into the layout.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     /** The window's width, for the gates that depend on it. */
     windowWidth: Dp,
     onEqualizer: () -> Unit,
     onOpenReplay: () -> Unit,
+    onOpenScrobbling: () -> Unit = {},
+    onTranslationLanguage: () -> Unit = {},
     onAppLanguage: () -> Unit,
     /** True while the explicit scan of the device library is running. */
     rescanningLibrary: Boolean,
@@ -215,6 +236,7 @@ fun SettingsScreen(
     val metered by AppSettings.meteredConnection.collectAsStateWithLifecycle()
     val crossfade by AppSettings.crossfadeSeconds.collectAsStateWithLifecycle()
     val skipSilence by AppSettings.skipSilence.collectAsStateWithLifecycle()
+    val sleepTimerFadeOut by AppSettings.sleepTimerFadeOut.collectAsStateWithLifecycle()
 
     val spatialAudio by AppSettings.spatialAudio.collectAsStateWithLifecycle()
     val nerdStats by AppSettings.showNerdStats.collectAsStateWithLifecycle()
@@ -230,6 +252,10 @@ fun SettingsScreen(
     val fullBleedArtwork by AppSettings.fullBleedArtwork.collectAsStateWithLifecycle()
     val fullBleedDetailArtwork by AppSettings.fullBleedDetailArtwork.collectAsStateWithLifecycle()
     val playerTheme by AppSettings.playerTheme.collectAsStateWithLifecycle()
+    val showTotalDuration by AppSettings.showTotalDuration.collectAsStateWithLifecycle()
+    val translationLanguage by AppSettings.translationLanguage.collectAsStateWithLifecycle()
+    val lastfmEnabled by AppSettings.lastfmEnabled.collectAsStateWithLifecycle()
+    val lastfmUsername by AppSettings.lastfmUsername.collectAsStateWithLifecycle()
     val syncedLyrics by AppSettings.syncedLyrics.collectAsStateWithLifecycle()
     val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
     val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
@@ -255,21 +281,20 @@ fun SettingsScreen(
     val swipeToPlayNext by AppSettings.swipeToPlayNext.collectAsStateWithLifecycle()
     val filterNonMusicAudio by AppSettings.filterNonMusicAudio.collectAsStateWithLifecycle()
     val localMusicFolderUri by AppSettings.localMusicFolderUri.collectAsStateWithLifecycle()
-    val highPerformanceMode by AppSettings.highPerformanceMode.collectAsStateWithLifecycle()
+    val glassLevel by AppSettings.glassLevel.collectAsStateWithLifecycle()
+    val pillColorStrength by AppSettings.pillColorStrength.collectAsStateWithLifecycle()
+    val disableAllAnimations by AppSettings.disableAllAnimations.collectAsStateWithLifecycle()
+    val disableDockAnimation by AppSettings.disableDockAnimation.collectAsStateWithLifecycle()
+    val disableSwitchAnimation by AppSettings.disableSwitchAnimation.collectAsStateWithLifecycle()
+    val disableTouchBounce by AppSettings.disableTouchBounce.collectAsStateWithLifecycle()
+    val lowRamMode by AppSettings.lowRamMode.collectAsStateWithLifecycle()
     val performanceRefreshRate by AppSettings.performanceRefreshRate.collectAsStateWithLifecycle()
+    val glassConfig = LocalJuniGlassConfig.current
     val currentDisplay = LocalView.current.display
     val supportedRefreshRates = remember(currentDisplay) {
         currentDisplay.supportedPerformanceRefreshRates()
     }
-    val selectedPerformanceRefreshRate = remember(currentDisplay, performanceRefreshRate) {
-        currentDisplay.resolvePerformanceRefreshRate(performanceRefreshRate)
-    }
-
-    LaunchedEffect(selectedPerformanceRefreshRate, performanceRefreshRate) {
-        if (selectedPerformanceRefreshRate != performanceRefreshRate) {
-            AppSettings.setPerformanceRefreshRate(selectedPerformanceRefreshRate)
-        }
-    }
+    var animationsExpanded by rememberSaveable { mutableStateOf(false) }
 
     // Scrobbling states
 
@@ -285,15 +310,7 @@ fun SettingsScreen(
     var exportStatus by remember { mutableStateOf<String?>(null) }
     var importStatus by remember { mutableStateOf<String?>(null) }
     var confirmImport by remember { mutableStateOf(false) }
-    var showPerformanceWarning by remember { mutableStateOf(false) }
-    var showPerformanceConfirmation by remember { mutableStateOf(false) }
     val backupScope = rememberCoroutineScope()
-
-    val batterySettingsLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult(),
-    ) {
-        showPerformanceConfirmation = true
-    }
     val localMusicFolderPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
     ) { folder ->
@@ -380,7 +397,6 @@ fun SettingsScreen(
     val retainedCategories = setOf(
         SettingsCategory.PLAYBACK,
         SettingsCategory.APPEARANCE,
-        SettingsCategory.PERFORMANCE,
         SettingsCategory.LOCAL_MUSIC,
         SettingsCategory.YOUR_DATA,
         SettingsCategory.MISCELLANEOUS,
@@ -404,12 +420,14 @@ fun SettingsScreen(
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .verticalScroll(scrollState)
-            .padding(contentPadding),
-    ) {
+    Box(modifier = modifier.fillMaxSize()) {
+        JuniGlassBackdrop(Modifier.matchParentSize())
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(scrollState)
+                .padding(contentPadding),
+        ) {
         SettingsPageTitle(stringResource(section?.title ?: R.string.settings))
         if (section == null) {
             SearchField(
@@ -423,6 +441,18 @@ fun SettingsScreen(
             // The categories, each a page of its own — until there is a query,
             // when their rows answer here instead (below).
             if (!searching) {
+                SettingsGroup(topSpacing = 8.dp) {
+                    SettingsRow(
+                        icon = SfIcons.History,
+                        title = stringResource(R.string.scrobbling),
+                        subtitle = if (lastfmEnabled && lastfmUsername.isNotBlank()) {
+                            stringResource(R.string.signed_in_as, lastfmUsername)
+                        } else {
+                            "Last.fm"
+                        },
+                        onClick = onOpenScrobbling,
+                    )
+                }
                 SettingsCategoryList(onOpen = onOpenSection, retained = retainedCategories)
             }
         }
@@ -603,6 +633,21 @@ fun SettingsScreen(
                     )
                 }
             }
+            val sleepTimerFadeOutTitle = stringResource(R.string.sleep_timer_fade_out)
+            row(sleepTimerFadeOutTitle, "sleep", "timer", "fade") {
+                SettingsRow(
+                    icon = SfIcons.SleepTimer,
+                    title = sleepTimerFadeOutTitle,
+                    subtitle = stringResource(R.string.sleep_timer_fade_out_subtitle),
+                    trailing = {
+                        IosSwitch(
+                            checked = sleepTimerFadeOut,
+                            onCheckedChange = AppSettings::setSleepTimerFadeOut,
+                        )
+                    },
+                    onClick = { AppSettings.setSleepTimerFadeOut(!sleepTimerFadeOut) },
+                )
+            }
             val spatialAudioTitle = stringResource(R.string.spatial_audio)
             row(spatialAudioTitle, "surround", "3d") {
                 BypassedByBitPerfect(bitPerfectReady) {
@@ -652,14 +697,302 @@ fun SettingsScreen(
 
         if (shows(SettingsCategory.APPEARANCE)) SearchableSettingsGroup(search, header = stringResource(R.string.appearance)) {
             val themeTitle = stringResource(R.string.theme)
-            row(themeTitle, "dark mode", "light mode") {
-                SettingsRow(icon = Icons.Rounded.Brightness4, title = themeTitle)
+            row(themeTitle, "pure liquid", "dark mode", "light mode") {
+                SettingsRow(
+                    icon = Icons.Rounded.Brightness4,
+                    title = themeTitle,
+                    subtitle = "Pure Liquid Glass",
+                    badge = "Pure Liquid",
+                )
                 SegmentedControl(
                     options = ThemeMode.entries.map { it.localizedLabel() },
                     selectedIndex = ThemeMode.entries.indexOf(theme),
                     onSelect = { AppSettings.setThemeMode(ThemeMode.entries[it]) },
                     modifier = Modifier.padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
                 )
+            }
+            val glassPct = (glassLevel * 100f).roundToInt()
+            row("Liquid Glass intensity", "glass", "opacity", "translucency", "intensity") {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = ROW_INSET, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Liquid Glass intensity",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            if (glassPct == 100) "100% · Default" else "$glassPct%",
+                            color = PureLiquidTokens.pillText(
+                                PureLiquidTokens.accent(glassConfig.dark),
+                                active = true,
+                                config = glassConfig,
+                            ),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    LiquidSlider(
+                        value = glassLevel,
+                        onValueChange = AppSettings::setGlassLevel,
+                        valueRange = 0f..2f,
+                    )
+                    if (glassPct != 100) {
+                        Text(
+                            "Reset to 100%",
+                            color = PureLiquidTokens.accent(glassConfig.dark),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.clickable { AppSettings.setGlassLevel(1.0f) },
+                        )
+                    }
+                }
+            }
+            val pillPct = (pillColorStrength * 100f).roundToInt()
+            row("Pill & accent color strength", "pill", "accent", "color", "preview", "opacity") {
+                var previewSwitchOn by remember { mutableStateOf(true) }
+                val dark = glassConfig.dark
+                val accent = PureLiquidTokens.accent(dark)
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = ROW_INSET, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Pill & accent color strength",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            if (pillPct == 100) "100% · Default" else "$pillPct%",
+                            color = PureLiquidTokens.pillText(accent, active = true, config = glassConfig),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    LiquidSlider(
+                        value = pillColorStrength,
+                        onValueChange = AppSettings::setPillColorStrength,
+                        valueRange = 0.35f..1.50f,
+                    )
+                    if (pillPct != 100) {
+                        Text(
+                            "Reset to 100%",
+                            color = accent,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.clickable { AppSettings.setPillColorStrength(1.0f) },
+                        )
+                    }
+
+                    // Live UI preview reacting immediately to Theme, Glass Intensity, Pill Strength, & Animations
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(PureLiquidTokens.bg0(dark).copy(alpha = 0.72f))
+                            .border(
+                                0.75.dp,
+                                PureLiquidTokens.fg(dark).copy(alpha = 0.14f),
+                                RoundedCornerShape(16.dp),
+                            )
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "Live UI preview",
+                                color = PureLiquidTokens.fg4(dark),
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f),
+                            )
+                            LiquidSwitch(
+                                checked = previewSwitchOn,
+                                onCheckedChange = { previewSwitchOn = it },
+                            )
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            listOf(
+                                "Pure Liquid" to PureLiquidTokens.accent(dark),
+                                "Lossless" to PureLiquidTokens.aqua(dark),
+                                "USB DAC" to PureLiquidTokens.green(dark),
+                            ).forEach { (label, col) ->
+                                Box(
+                                    Modifier
+                                        .clip(PureLiquidTokens.pillShape)
+                                        .background(PureLiquidTokens.pillBg(col, active = true, config = glassConfig))
+                                        .border(
+                                            0.85.dp,
+                                            PureLiquidTokens.pillBorder(col, active = true, config = glassConfig),
+                                            PureLiquidTokens.pillShape,
+                                        )
+                                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                                ) {
+                                    Text(
+                                        label,
+                                        color = PureLiquidTokens.pillText(col, active = true, config = glassConfig),
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
+                            Box(
+                                Modifier
+                                    .clip(PureLiquidTokens.pillShape)
+                                    .background(PureLiquidTokens.pillBg(accent, active = false, enabled = false, config = glassConfig))
+                                    .border(
+                                        0.85.dp,
+                                        PureLiquidTokens.pillBorder(accent, active = false, enabled = false, config = glassConfig),
+                                        PureLiquidTokens.pillShape,
+                                    )
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                            ) {
+                                Text(
+                                    "Disabled",
+                                    color = PureLiquidTokens.pillText(accent, active = false, enabled = false, config = glassConfig),
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            listOf(
+                                Icons.Rounded.GraphicEq to PureLiquidTokens.accent(dark),
+                                Icons.Rounded.MusicNote to PureLiquidTokens.purple(dark),
+                            ).forEach { (ic, tint) ->
+                                Box(
+                                    Modifier
+                                        .liquidPressScale(target = 0.92f)
+                                        .size(30.dp)
+                                        .clip(PureLiquidTokens.pillShape)
+                                        .background(PureLiquidTokens.badgeBg(tint, config = glassConfig))
+                                        .border(
+                                            0.8.dp,
+                                            PureLiquidTokens.pillBorder(tint, active = true, config = glassConfig),
+                                            PureLiquidTokens.pillShape,
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        ic,
+                                        null,
+                                        tint = PureLiquidTokens.pillText(tint, active = true, config = glassConfig),
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                }
+                            }
+                            Row(
+                                Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(PureLiquidTokens.bg1(dark).copy(alpha = 0.78f))
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(28.dp)
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(PureLiquidTokens.badgeBg(PureLiquidTokens.orange(dark), config = glassConfig)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.MusicNote,
+                                        null,
+                                        tint = PureLiquidTokens.orange(dark),
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Column {
+                                    Text(
+                                        "Blizzard",
+                                        color = PureLiquidTokens.fg(dark),
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                    )
+                                    Text(
+                                        "Lizzi Grant · 16-bit PCM",
+                                        color = PureLiquidTokens.fg4(dark),
+                                        fontSize = 10.5.sp,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            val disableAnimationsTitle = "Disable animations"
+            row(disableAnimationsTitle, "battery", "ram", "dock", "droplet", "bounce", "shader") {
+                SettingsRow(
+                    icon = Icons.Rounded.Speed,
+                    title = disableAnimationsTitle,
+                    subtitle = if (disableAllAnimations) {
+                        "All animations disabled"
+                    } else {
+                        "Battery & RAM optimization options"
+                    },
+                    trailing = {
+                        Icon(
+                            if (animationsExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                    onClick = { animationsExpanded = !animationsExpanded },
+                )
+                if (animationsExpanded) {
+                    SettingsSubRow(
+                        title = "Disable all animations",
+                        subtitle = "Turns off dock springs, switch droplets, touch bounce, and blur drift",
+                        checked = disableAllAnimations,
+                        onCheckedChange = AppSettings::setDisableAllAnimations,
+                    )
+                    SettingsSubRow(
+                        title = "Disable bottom dock animation",
+                        subtitle = "Instant pill switch without sliding lens spring",
+                        checked = disableAllAnimations || disableDockAnimation,
+                        enabled = !disableAllAnimations,
+                        onCheckedChange = AppSettings::setDisableDockAnimation,
+                    )
+                    SettingsSubRow(
+                        title = "Disable switch droplet animation",
+                        subtitle = "Skips AGSL refraction shader on toggles to save GPU power",
+                        checked = disableAllAnimations || disableSwitchAnimation,
+                        enabled = !disableAllAnimations,
+                        onCheckedChange = AppSettings::setDisableSwitchAnimation,
+                    )
+                    SettingsSubRow(
+                        title = "Disable touch bounce",
+                        subtitle = "Removes press squeeze physics on buttons and pills",
+                        checked = disableAllAnimations || disableTouchBounce,
+                        enabled = !disableAllAnimations,
+                        onCheckedChange = AppSettings::setDisableTouchBounce,
+                    )
+                    SettingsSubRow(
+                        title = "Reduce artwork RAM usage",
+                        subtitle = "Lighter backdrop sampling memory footprint",
+                        checked = lowRamMode,
+                        onCheckedChange = AppSettings::setLowRamMode,
+                    )
+                }
             }
             val fontTitle = stringResource(R.string.font)
             row(fontTitle, "typeface", "sf pro", "legacy") {
@@ -800,6 +1133,21 @@ fun SettingsScreen(
                     onClick = { AppSettings.setFullBleedDetailArtwork(!fullBleedDetailArtwork) },
                 )
             }
+            val showTotalDurationTitle = stringResource(R.string.show_total_duration)
+            row(showTotalDurationTitle, "seek bar", "remaining time", "duration", "song length") {
+                SettingsRow(
+                    icon = SfIcons.Clock,
+                    title = showTotalDurationTitle,
+                    subtitle = stringResource(R.string.show_total_duration_subtitle),
+                    trailing = {
+                        IosSwitch(
+                            checked = showTotalDuration,
+                            onCheckedChange = AppSettings::setShowTotalDuration,
+                        )
+                    },
+                    onClick = { AppSettings.setShowTotalDuration(!showTotalDuration) },
+                )
+            }
             val playerThemeTitle = stringResource(R.string.player_theme)
             row(playerThemeTitle, "background", "player", "mesh", "gradient", "legacy", "simple", "blur") {
                 SettingsRow(
@@ -846,6 +1194,22 @@ fun SettingsScreen(
                     onClick = { AppSettings.setHideLyricsPreview(!hideLyricsPreview) },
                 )
             }
+            val translationLanguageTitle = stringResource(R.string.translation_language)
+            row(translationLanguageTitle, "lyrics", "translate", "romanize", "romanization") {
+                SettingsRow(
+                    icon = SfIcons.Translate,
+                    title = translationLanguageTitle,
+                    subtitle = if (translationLanguage.isBlank()) {
+                        stringResource(R.string.translation_language_subtitle)
+                    } else {
+                        translationLanguageName(
+                            translationLanguage,
+                            AppCompatDelegate.getApplicationLocales().get(0) ?: Locale.getDefault(),
+                        )
+                    },
+                    onClick = onTranslationLanguage,
+                )
+            }
             // Nothing to choose between while the feature is off, and the
             // sources are third-party services being reached on the user's
             // connection — which is the part worth being able to narrow.
@@ -857,7 +1221,7 @@ fun SettingsScreen(
                         title = lyricsBlurTitle,
                         subtitle = stringResource(R.string.blur_unfocused_lyrics_subtitle),
                         trailing = {
-                            IosSwitch(
+                            LiquidSwitch(
                                 checked = lyricsBlur,
                                 onCheckedChange = AppSettings::setLyricsBlur,
                             )
@@ -866,58 +1230,25 @@ fun SettingsScreen(
                     )
                 }
             }
-        }
-
-        if (shows(SettingsCategory.PERFORMANCE)) SearchableSettingsGroup(search, header = stringResource(R.string.performance)) {
-            val highPerformanceModeTitle = stringResource(R.string.high_performance_mode)
-            row(highPerformanceModeTitle, "frame rate", "refresh rate", "hz", "battery", "smooth") {
-                SettingsRow(
-                    icon = SfIcons.Performance,
-                    title = highPerformanceModeTitle,
-                    subtitle = if (highPerformanceMode) {
-                        stringResource(R.string.high_performance_active, selectedPerformanceRefreshRate)
-                    } else {
-                        stringResource(R.string.high_performance_subtitle)
-                    },
-                    trailing = {
-                        IosSwitch(
-                            checked = highPerformanceMode,
-                            onCheckedChange = { enabled ->
-                                if (enabled) {
-                                    showPerformanceWarning = true
-                                } else {
-                                    AppSettings.setHighPerformanceMode(false)
-                                }
-                            },
-                        )
-                    },
-                    onClick = {
-                        if (highPerformanceMode) {
-                            AppSettings.setHighPerformanceMode(false)
-                        } else {
-                            showPerformanceWarning = true
-                        }
-                    },
-                )
-            }
-            if (highPerformanceMode) {
+            // Moved cleanly from removed Performance mode so refresh rate stays configurable
+            if (supportedRefreshRates.size > 1) {
                 val refreshRateTitle = stringResource(R.string.refresh_rate)
-                row(refreshRateTitle, "hz", "frame rate") {
+                val refreshOptions = remember(supportedRefreshRates) {
+                    listOf(0) + supportedRefreshRates
+                }
+                row(refreshRateTitle, "hz", "frame rate", "display") {
                     SettingsRow(
                         icon = SfIcons.FrameRate,
                         title = refreshRateTitle,
+                        subtitle = if (performanceRefreshRate == 0) "Automatic (System default)" else "$performanceRefreshRate Hz preferred",
                     )
                     SegmentedControl(
-                        options = supportedRefreshRates.map { "$it Hz" },
-                        selectedIndex = supportedRefreshRates.indexOf(selectedPerformanceRefreshRate),
+                        options = refreshOptions.map { if (it == 0) "Auto" else "$it Hz" },
+                        selectedIndex = refreshOptions.indexOf(performanceRefreshRate).coerceAtLeast(0),
                         onSelect = { index ->
-                            AppSettings.setPerformanceRefreshRate(supportedRefreshRates[index])
+                            AppSettings.setPerformanceRefreshRate(refreshOptions[index])
                         },
-                        modifier = Modifier.padding(
-                            start = TEXT_INSET,
-                            end = ROW_INSET,
-                            bottom = 14.dp,
-                        ),
+                        modifier = Modifier.padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
                     )
                 }
             }
@@ -1224,6 +1555,7 @@ fun SettingsScreen(
                     .padding(top = 24.dp, bottom = 8.dp),
             )
         }
+        }
     }
 
     // Asked before the picker opens rather than after a file is chosen: the
@@ -1251,59 +1583,6 @@ fun SettingsScreen(
             },
         )
     }
-
-    if (showPerformanceWarning) {
-        AlertDialog(
-            onDismissRequest = { showPerformanceWarning = false },
-            title = { Text(stringResource(R.string.high_performance_before_enabling)) },
-            text = { Text(stringResource(R.string.high_performance_battery_warning)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showPerformanceWarning = false
-                        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                            data = Uri.fromParts("package", context.packageName, null)
-                        }
-                        val settingsIntent = intent.takeIf {
-                            it.resolveActivity(context.packageManager) != null
-                        } ?: Intent(Settings.ACTION_SETTINGS)
-                        batterySettingsLauncher.launch(settingsIntent)
-                    },
-                ) {
-                    Text(stringResource(R.string.open_battery_settings))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showPerformanceWarning = false }) {
-                    Text(stringResource(R.string.cancel))
-                }
-            },
-        )
-    }
-
-    if (showPerformanceConfirmation) {
-        AlertDialog(
-            onDismissRequest = { showPerformanceConfirmation = false },
-            title = { Text(stringResource(R.string.enable_high_performance_title)) },
-            text = { Text(stringResource(R.string.enable_high_performance_confirmation)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showPerformanceConfirmation = false
-                        AppSettings.setHighPerformanceMode(true)
-                    },
-                ) {
-                    Text(stringResource(R.string.enable))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showPerformanceConfirmation = false }) {
-                    Text(stringResource(R.string.not_yet))
-                }
-            },
-        )
-    }
-
 
 }
 
@@ -1470,7 +1749,7 @@ private fun bitPerfectSubtitle(mode: BitPerfectMode, status: BitPerfectOutput.St
 
 // ---- Building blocks --------------------------------------------------------
 
-internal val GroupShape = RoundedCornerShape(14.dp)
+internal val GroupShape = RoundedCornerShape(22.dp)
 internal val GROUP_INSET = 16.dp
 internal val ROW_INSET = 16.dp
 internal val ICON_SIZE = 22.dp
@@ -1626,12 +1905,12 @@ internal fun SettingsGroup(
     } else {
         Spacer(Modifier.height(topSpacing))
     }
+    val cfg = LocalJuniGlassConfig.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = GROUP_INSET)
-            .clip(GroupShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+            .pureLiquidGlass(shape = GroupShape, config = cfg),
     ) {
         content()
     }
@@ -1651,10 +1930,11 @@ internal fun SettingsGroup(
 
 @Composable
 internal fun RowDivider() {
+    val cfg = LocalJuniGlassConfig.current
     HorizontalDivider(
         modifier = Modifier.padding(start = TEXT_INSET),
-        thickness = 0.5.dp,
-        color = MaterialTheme.colorScheme.outline,
+        thickness = 0.55.dp,
+        color = PureLiquidTokens.fg(cfg.dark).copy(alpha = if (cfg.dark) 0.11f else 0.08f),
     )
 }
 
@@ -1807,17 +2087,20 @@ internal fun SettingsSubRow(
     }
 }
 
-/** Marks the connection whose ceiling is actually in force right now. */
+/** Uniform Pure Liquid pill badge, controlled by Pill & accent color strength. */
 @Composable
 internal fun Badge(text: String) {
+    val cfg = LocalJuniGlassConfig.current
+    val accent = PureLiquidTokens.accent(cfg.dark)
     Text(
         text = text.uppercase(Locale.ROOT),
         style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.primary,
+        color = PureLiquidTokens.pillText(accent, active = true, config = cfg),
         modifier = Modifier
-            .clip(RoundedCornerShape(5.dp))
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
-            .padding(horizontal = 6.dp, vertical = 2.dp),
+            .clip(PureLiquidTokens.pillShape)
+            .background(PureLiquidTokens.pillBg(accent, active = true, config = cfg))
+            .border(0.75.dp, PureLiquidTokens.pillBorder(accent, active = true, config = cfg), PureLiquidTokens.pillShape)
+            .padding(horizontal = 8.dp, vertical = 2.5.dp),
     )
 }
 
@@ -1879,23 +2162,20 @@ internal fun SliderRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Slider(
+        LiquidSlider(
             value = sliderValue,
-            onValueChange = onSliderValue,
-            valueRange = valueRange,
-            steps = steps,
-            colors = colors,
-            // Bare track: the step ticks and the end-stop dot are noise when the
-            // value is already spelled out on the line above.
-            track = { state ->
-                SliderDefaults.Track(
-                    sliderState = state,
-                    colors = colors,
-                    drawStopIndicator = null,
-                    drawTick = { _, _ -> },
-                )
+            onValueChange = { next ->
+                val stepped = if (steps > 0) {
+                    val stepSize = (valueRange.endInclusive - valueRange.start) / (steps + 1)
+                    val snapped = ((next - valueRange.start) / stepSize).roundToInt() * stepSize + valueRange.start
+                    snapped.coerceIn(valueRange.start, valueRange.endInclusive)
+                } else {
+                    next
+                }
+                onSliderValue(stepped)
             },
-            modifier = Modifier.padding(start = ICON_SIZE + ICON_GAP),
+            valueRange = valueRange,
+            modifier = Modifier.padding(start = ICON_SIZE + ICON_GAP, top = 4.dp, bottom = 4.dp),
         )
     }
 }
@@ -1934,20 +2214,18 @@ internal fun SegmentedControl(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    PillSegmentedControl(options, selectedIndex, onSelect, modifier, enabled)
+    LiquidSegmentedControl(options, selectedIndex, onSelect, modifier.alpha(if (enabled) 1f else 0.45f))
 }
 
 // ---- Pages ------------------------------------------------------------------
 
 /**
  * The groups of Settings that are pages of their own, in the order the main
- * page lists them. Account and Audio quality aren't here:
- * they stay on the main page, where they always were.
+ * page lists them.
  */
 enum class SettingsCategory(@param:StringRes val title: Int) {
     PLAYBACK(R.string.playback),
     APPEARANCE(R.string.appearance),
-    PERFORMANCE(R.string.performance),
     LOCAL_MUSIC(R.string.local_music),
     STORAGE(R.string.storage),
     YOUR_DATA(R.string.your_data),
@@ -1959,7 +2237,6 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
         get() = when (this) {
             PLAYBACK -> SfIcons.PlayCircle
             APPEARANCE -> SfIcons.Appearance
-            PERFORMANCE -> SfIcons.Performance
             LOCAL_MUSIC -> SfIcons.LibraryMusic
             STORAGE -> SfIcons.Storage
             YOUR_DATA -> SfIcons.YourData
@@ -2004,12 +2281,14 @@ fun SettingsChoicePage(
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(contentPadding),
-    ) {
+    Box(modifier.fillMaxSize()) {
+        JuniGlassBackdrop(Modifier.matchParentSize())
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(contentPadding),
+        ) {
         SettingsPageTitle(stringResource(choice.title))
         when (choice) {
 
@@ -2046,6 +2325,7 @@ fun SettingsChoicePage(
             }
         }
         Spacer(Modifier.height(32.dp))
+        }
     }
 }
 
@@ -2070,10 +2350,11 @@ internal fun <T> ChoiceGroup(
     SettingsGroup(footer = footer, topSpacing = 0.dp) {
         options.forEachIndexed { index, option ->
             if (index > 0) {
+                val cfg = LocalJuniGlassConfig.current
                 HorizontalDivider(
                     modifier = Modifier.padding(start = ROW_INSET),
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outline,
+                    thickness = 0.55.dp,
+                    color = PureLiquidTokens.fg(cfg.dark).copy(alpha = if (cfg.dark) 0.11f else 0.08f),
                 )
             }
             val available = enabled(option)

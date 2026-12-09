@@ -13,16 +13,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nejuni.juni.data.canvas.CanvasArtwork
-import com.nejuni.juni.data.canvas.CanvasRepository
 import com.nejuni.juni.data.lyrics.LyricLine
+import com.nejuni.juni.data.lyrics.LyricsSource
+import com.nejuni.juni.data.lyrics.LyricsTranslation
 import com.nejuni.juni.data.model.Song
 import com.nejuni.juni.data.settings.AppSettings
 import com.nejuni.juni.data.settings.LastPlayerScreen
+import com.nejuni.juni.data.settings.MixBlend
+import com.nejuni.juni.data.settings.MixTransitionView
+import com.nejuni.juni.data.settings.SmartAnalysis
+import com.nejuni.juni.data.settings.TransitionWindow
 import com.nejuni.juni.playback.AudioOutputStatus
 import com.nejuni.juni.playback.AudioRouting
 import com.nejuni.juni.playback.audio.bitperfect.BitPerfectOutput
 import com.nejuni.juni.playback.audio.bitperfect.DacVolume
+import com.nejuni.juni.playback.cast.CastController
 import com.nejuni.juni.ui.components.backdrop.backdrops.SnapshotBackdrop
 import com.nejuni.juni.ui.components.backdrop.backdrops.rememberSnapshotBackdrop
 import com.nejuni.juni.ui.components.backdrop.backdrops.snapshotBackdropSource
@@ -37,28 +44,35 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import java.util.Locale
 import kotlin.math.roundToInt
 
-/**
- * The phone's answers to [PlayerHost]: AppSettings, the Media3 Canvas decoder,
- * AudioRouting and the music stream's volume, and the lyric translation
- * endpoint — each exactly what the player read directly before it moved into
- * the shared module.
- */
 class AndroidPlayerHost(context: Context) : PlayerHost {
     private val app = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val main = Handler(Looper.getMainLooper())
 
+    private val falseFlow = MutableStateFlow(false)
+    private val trueFlow = MutableStateFlow(true)
+    private val emptyLyricsSources = MutableStateFlow<List<LyricsSource>>(emptyList())
+    private val offSmartAnalysis = MutableStateFlow(SmartAnalysis())
+    private val nullString = MutableStateFlow<String?>(null)
+    private val nullBlend = MutableStateFlow<MixBlend?>(null)
+    private val nullMixView = MutableStateFlow<MixTransitionView?>(null)
+    private val zeroFloat = MutableStateFlow(0f)
+    private val nullWindow = MutableStateFlow<TransitionWindow?>(null)
+
     override val settings: PlayerSettingsSource = object : PlayerSettingsSource {
-        override val animatedCanvas get() = AppSettings.animatedCanvas
+        override val animatedCanvas get() = falseFlow
         override val audioQualityCellular get() = AppSettings.audioQualityCellular
         override val audioQualityWifi get() = AppSettings.audioQualityWifi
         override val canvasOverCellular get() = AppSettings.canvasOverCellular
         override val fullBleedArtwork get() = AppSettings.fullBleedArtwork
+        override val showTotalDuration get() = AppSettings.showTotalDuration
         override val hideSongStatus get() = AppSettings.hideSongStatus
+        override val hideLyricsPreview get() = AppSettings.hideLyricsPreview
         override val showQueueHistory get() = AppSettings.showQueueHistory
         override val hideVolumeBar get() = AppSettings.hideVolumeBar
         override val hideStatusBar get() = AppSettings.hideStatusBarInPlayer
@@ -66,44 +80,67 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override val playerTheme get() = AppSettings.playerTheme
         override val lyricsBlur get() = AppSettings.lyricsBlur
         override val lyricsOffsetMs get() = AppSettings.lyricsOffsetMs
+        override val lyricsSourceOrder get() = emptyLyricsSources
         override val meteredConnection get() = AppSettings.meteredConnection
         override val streamCeilingOverride get() = AppSettings.streamCeilingOverride
         override val preferUsbDac get() = AppSettings.preferUsbDac
+        override val disableSpotifyCanvas get() = trueFlow
+        override val prioritizeSpotifyCanvas get() = falseFlow
         override val reduceAnimation get() = AppSettings.reduceAnimation
         override val reduceDynamicBlur get() = AppSettings.reduceDynamicBlur
         override val disableBlendEffects get() = AppSettings.disableBlendEffects
         override val showNerdStats get() = AppSettings.showNerdStats
-        override val canvasAutoHide get() = AppSettings.canvasAutoHide
+        override val showBestPart get() = falseFlow
+        override val showListenTogetherButton get() = falseFlow
+        override val smartAnalysis get() = offSmartAnalysis
+        override val automixDetail get() = nullString
+        override val smartFadeEnabled get() = falseFlow
+        override val smartMixInProgress get() = falseFlow
+        override val smartMixBlend get() = nullBlend
+        override val smartMixView get() = nullMixView
+        override val smartMixProgress get() = zeroFloat
+        override val smartMixPreview get() = nullMixView
+        override val smartTransitionWindow get() = nullWindow
+        override val spotifyCanvasAutoHide get() = falseFlow
         override val syncedLyrics get() = AppSettings.syncedLyrics
-        override val hideLyricsPreview get() = AppSettings.hideLyricsPreview
+        override val translationLanguage get() = AppSettings.translationLanguage
         override val versionAlignmentInProgress get() = AppSettings.versionAlignmentInProgress
 
         override fun setLastPlayerScreen(value: LastPlayerScreen) = AppSettings.setLastPlayerScreen(value)
         override fun setLyricsOffsetMs(value: Int) = AppSettings.setLyricsOffsetMs(value)
-
+        override fun setMixViewOpen(open: Boolean) = Unit
     }
 
-    override fun cachedCanvas(song: Song): CanvasArtwork? = CanvasRepository.cached(song)
+    override fun cachedCanvas(song: Song): CanvasArtwork? = null
 
-    // Keep any previously cached clip available; never fetch a new one online.
-    override suspend fun canvasFor(song: Song): CanvasArtwork? = CanvasRepository.cached(song)
+    override suspend fun canvasFor(song: Song): CanvasArtwork? = null
 
     @Composable
     override fun CanvasVideo(spec: CanvasVideoSpec, modifier: Modifier) = Unit
 
+    @Composable
+    override fun rememberRemoteArtworkUrl(song: Song?): String? = song?.thumbnailUrl
+
     // Lazy, all three: the player is not the first thing the process does, and
     // none of these objects should be woken for a launch that never opens it.
-    override val volume: SystemVolume by lazy { MusicStreamVolume(app) }
+    override val volume: SystemVolume by lazy { CastAwareVolume(MusicStreamVolume(app), scope) }
 
     @Composable
-    override fun rememberAudioOutputs(): List<AudioOutputDevice> = rememberAndroidAudioOutputs()
+    override fun rememberAudioOutputs(): List<AudioOutputDevice> {
+        val outputs = rememberAndroidAudioOutputs()
+        val cast by CastController.state.collectAsStateWithLifecycle()
+        return if (cast.casting) outputs.map { it.copy(isActive = false) } else outputs
+    }
 
     @Composable
     override fun rememberOutputPicker(onOpen: () -> Unit): () -> Unit = rememberAndroidOutputPicker(onOpen)
 
     override fun selectAudioOutput(id: Int?) {
+        if (CastController.state.value.casting) CastController.disconnect(resumeHere = true)
         AudioRouting.select(id)
     }
+
+    override val watchOutput: StateFlow<WatchOutputUi> = MutableStateFlow(WatchOutputUi())
 
     override val outputFormat: StateFlow<OutputFormatUi> by lazy {
         combine(AudioOutputStatus.current, BitPerfectOutput.status) { status, bitPerfect ->
@@ -115,10 +152,44 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         )
     }
 
+    override val party: StateFlow<PartyUi> = MutableStateFlow(PartyUi())
+
+    override suspend fun translateLyrics(
+        trackId: String,
+        lines: List<LyricLine>,
+        targetLanguageTag: String,
+    ): LyricsTranslationResult =
+        when (val result = LyricsTranslation.translate(trackId, lines, targetLanguageTag)) {
+            is LyricsTranslation.Result.Translated -> LyricsTranslationResult.Translated(result.lines)
+            is LyricsTranslation.Result.SameLanguage -> LyricsTranslationResult.SameLanguage(result.language)
+            LyricsTranslation.Result.Unavailable -> LyricsTranslationResult.Unavailable
+        }
+
+    override suspend fun romanizeLyrics(
+        trackId: String,
+        lines: List<LyricLine>,
+        targetLanguageTag: String,
+    ): LyricsRomanizationResult =
+        when (val result = LyricsTranslation.romanize(trackId, lines, targetLanguageTag)) {
+            is LyricsTranslation.RomanizationResult.Romanized -> LyricsRomanizationResult.Romanized(result.lines)
+            LyricsTranslation.RomanizationResult.AlreadyRomanized -> LyricsRomanizationResult.AlreadyRomanized
+            LyricsTranslation.RomanizationResult.Unavailable -> LyricsRomanizationResult.Unavailable
+        }
+
     override fun showMessage(message: String) {
         main.post { Toast.makeText(app, message, Toast.LENGTH_SHORT).show() }
     }
 
+    override val castState: StateFlow<CastUi> by lazy {
+        CastController.ensureStarted(app)
+        CastController.state
+            .map { CastUi(supported = it.supported, connectedName = it.connectedName, connecting = it.connecting) }
+            .stateIn(scope, SharingStarted.Eagerly, CastUi())
+    }
+
+    @Composable
+    override fun CastDialog(hazeState: HazeState, onDismiss: () -> Unit) =
+        com.nejuni.juni.ui.components.CastDialog(hazeState = hazeState, onDismiss = onDismiss)
 
     @Composable
     override fun AudioPipelineDialog(hazeState: HazeState, isPlaying: Boolean, onDismiss: () -> Unit) =
@@ -170,6 +241,35 @@ private fun AudioOutputStatus.Snapshot.toOutputFormat(bitPerfect: BitPerfectOutp
         bitPerfect = bitPerfect.active && bitPerfect.exact,
         dacLimited = dacLimited,
     )
+}
+
+private class CastAwareVolume(
+    private val system: SystemVolume,
+    scope: CoroutineScope,
+) : SystemVolume {
+    override val level: StateFlow<Float> = combine(
+        system.level,
+        CastController.volume,
+        CastController.state.map { it.casting },
+        DacVolume.level,
+    ) { phone, receiver, casting, dac ->
+        when {
+            casting -> receiver
+            dac != null -> dac
+            else -> phone
+        }
+    }
+        .stateIn(scope, SharingStarted.Eagerly, system.level.value)
+
+    override fun set(level: Float) {
+        when {
+            CastController.state.value.casting -> CastController.setVolume(level)
+            DacVolume.level.value != null -> DacVolume.set(level)
+            else -> system.set(level)
+        }
+    }
+
+    override fun refresh() = system.refresh()
 }
 
 /**

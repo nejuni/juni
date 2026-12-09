@@ -1,6 +1,9 @@
 package com.nejuni.juni.data
 
+import com.nejuni.juni.data.sources.SourceTrackKeys
+import com.nejuni.juni.data.StreamFormat
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
@@ -33,7 +36,7 @@ enum class TelemetryProvenance {
  * Holding both is the point — a source promising 24-bit/192kHz while the
  * decoder reports 16-bit/48kHz is the single most likely way for a lossless
  * setting to be quietly doing nothing, and it is invisible unless the two
- * numbers are put side by side.
+ * numbers are put side by side. See [downgraded].
  */
 object NerdStats {
 
@@ -60,6 +63,21 @@ object NerdStats {
         /** The queue item this describes; see [publish]. */
         val mediaId: String? = null,
     ) {
+        /**
+         * Whether what arrived is measurably worse than what was promised.
+         *
+         * Only ever true when both figures are known — an absent measurement is
+         * not evidence of a downgrade, and reporting one on that basis would
+         * make the warning worthless the moment it fired on a container that
+         * simply doesn't state its rate.
+         */
+        val downgraded: Boolean
+            get() {
+                val wantedRate = claimed?.sampleRateHz
+                val wantedDepth = claimed?.bitDepth
+                return (wantedRate != null && sampleRateHz != null && sampleRateHz < wantedRate) ||
+                    (wantedDepth != null && bitDepth != null && bitDepth < wantedDepth)
+            }
 
         /**
          * Whether the decoder is genuinely being fed a lossless codec — the
@@ -150,9 +168,12 @@ object NerdStats {
     /**
      * Whether [mimeType] names a bit-exact codec.
      *
-     * Exposed because the decoder's own verdict is what decides whether a
-     * track playing from disk is bit-exact — see [Snapshot.isLossless], which
-     * reads it rather than the claim a stream made about itself.
+     * Exposed because the decoder's own verdict is also what decides whether a
+     * track playing from the disk cache is worth hunting a better copy of — see
+     * [QualityUpgrade.adoptUnresolved][com.nejuni.juni.playback.QualityUpgrade.adoptUnresolved].
+     * Reading [Snapshot.isLossless] there instead would mean trusting whichever
+     * track the last [current] publish happened to describe, which after a
+     * queue advance is the previous one.
      */
     fun isLosslessMime(mimeType: String?): Boolean =
         mimeType != null && (LOSSLESS_CODEC_SUFFIXES.any { mimeType.endsWith(it) } || mimeType.startsWith("audio/dsd"))
@@ -253,6 +274,23 @@ object NerdStats {
      */
     val racingLossless = MutableStateFlow<Set<String>>(emptySet())
 
+    fun onLosslessRaceStart(videoId: String) {
+        // Upgrade lookups also run for read-ahead items, so two loader threads
+        // can arrive here together. Assigning `value += videoId` is a
+        // read/modify/write sequence: both threads can read the same old set and
+        // the last assignment then erases the other track's marker. That left
+        // the audible track upgrading in the background while Now Playing fell
+        // through to its plain "High quality" label. StateFlow.update retries
+        // the transform atomically when another writer wins that race.
+        racingLossless.update { it + videoId }
+    }
+
+    fun onLosslessRaceEnd(videoId: String) {
+        // Atomic for the same reason as start: completing one read-ahead lookup
+        // must not discard a concurrently-started lookup for another track.
+        racingLossless.update { it - videoId }
+    }
+
     /**
      * Bitrate in kbps of the stream picked for each videoId.
      *
@@ -302,6 +340,7 @@ object NerdStats {
     fun sourceFor(mediaId: String?): String? {
         val key = mediaId ?: return null
         return sources[key]
+            ?: SourceTrackKeys.parse(key)?.second?.let { sources[it] }
     }
 
     fun pickedBitrateKbps(videoId: String?): Int? = videoId?.let { picked[it] }
@@ -357,11 +396,14 @@ object NerdStats {
     }
 
     /**
-     * @param mediaId the queue's id for the track.
+     * @param mediaId the queue's id for the track, which for a source-backed
+     *   one wraps the source's id — unwrapped here so callers don't each have
+     *   to know the key format.
      */
     fun declaredFormat(mediaId: String?): StreamFormat? {
         val key = mediaId ?: return null
         return declared[key]
+            ?: SourceTrackKeys.parse(key)?.second?.let { declared[it] }
     }
 
     /**
@@ -407,8 +449,9 @@ object NerdStats {
      * the decoder has not spoken, and the claim came from a stream that had
      * stopped existing a minute earlier.
      *
-     * Callers that also hold session state about the last player should reset
-     * that alongside this.
+     * @see com.nejuni.juni.playback.QualityUpgrade.forgetLastSession for the
+     *   half of this that decides whether the track gets its lossless copy back
+     *   rather than merely how it is labelled.
      */
     fun forgetLastSession() {
         generation.incrementAndGet()

@@ -98,6 +98,7 @@ enum class LocalMusicSort {
  * page: one choice, kept until the user makes another.
  */
 enum class SongSort {
+    TRACK_NUMBER,
     TITLE_ASC,
     TITLE_DESC,
     DATE_ADDED_ASC,
@@ -138,6 +139,8 @@ object AppSettings {
     val crossfadeSeconds = MutableStateFlow(0)
 
     val skipSilence = MutableStateFlow(false)
+
+    val sleepTimerFadeOut = MutableStateFlow(true)
 
     /** Requested PCM representation at the Android AudioTrack boundary. */
     val outputPcmMode = MutableStateFlow(OutputPcmMode.PCM_16)
@@ -255,10 +258,7 @@ object AppSettings {
     /** Whether the one-time Diwali 2026 greeting has been seen and dismissed. */
     val diwaliGreetingShown = MutableStateFlow(false)
 
-    /** Requests a sustained high-refresh UI. Off keeps Android's automatic policy. */
-    val highPerformanceMode = MutableStateFlow(false)
-
-    /** Preferred UI refresh rate while [highPerformanceMode] is enabled. */
+    /** Requests a sustained UI refresh rate preference (Auto = 0). */
     val performanceRefreshRate = MutableStateFlow(DEFAULT_PERFORMANCE_REFRESH_RATE)
 
     /** Stop playback when the app is swiped away from the recent apps screen. */
@@ -289,8 +289,29 @@ object AppSettings {
      */
     val disableBlendEffects = MutableStateFlow(false)
 
-    /** Real backdrop-sampled glass (blur, lens refraction) on the floating nav bar, Android 12+ only. */
-    val liquidGlass = MutableStateFlow(false)
+    /** Real Pure Liquid Glass rendering on bars, chrome, and cards, Android 12+ lens + Pure Liquid Glass panels. */
+    val liquidGlass = MutableStateFlow(true)
+
+    /** Liquid Glass intensity multiplier (0.0..2.0, default 1.0 = 100%). */
+    val glassLevel = MutableStateFlow(1.0f)
+
+    /** Uniform pill, badge, and accent color strength multiplier (0.35..1.50, default 1.0 = 100%). */
+    val pillColorStrength = MutableStateFlow(1.0f)
+
+    /** Master switch disabling all springs, droplets, bounce, and dock animations. */
+    val disableAllAnimations = MutableStateFlow(false)
+
+    /** Disables sliding lens & stretch spring on the bottom navigation dock. */
+    val disableDockAnimation = MutableStateFlow(false)
+
+    /** Skips AGSL droplet refraction shader on switches to reduce GPU usage. */
+    val disableSwitchAnimation = MutableStateFlow(false)
+
+    /** Removes press squeeze bounce on pills and icon buttons. */
+    val disableTouchBounce = MutableStateFlow(false)
+
+    /** Reduces artwork/backdrop memory footprint. */
+    val lowRamMode = MutableStateFlow(false)
 
     /**
      * Frosts the glass instead of refracting it, for phones the lens shader is too
@@ -471,10 +492,34 @@ object AppSettings {
         audioQualityWifi.value = readQuality(KEY_QUALITY_WIFI)
         audioQualityCellular.value = readQuality(KEY_QUALITY_CELLULAR)
         crossfadeSeconds.value = prefs.getInt(KEY_CROSSFADE, 0)
-        if (highPerformanceMode.value) {
-            reduceAnimation.value = false
-            reduceDynamicBlur.value = false
-        }
+        themeMode.value = runCatching {
+            ThemeMode.valueOf(prefs.getString(KEY_THEME, ThemeMode.DARK.name) ?: ThemeMode.DARK.name)
+        }.getOrDefault(ThemeMode.DARK)
+        appFont.value = runCatching {
+            AppFont.valueOf(prefs.getString(KEY_APP_FONT, AppFont.DEFAULT.name) ?: AppFont.DEFAULT.name)
+        }.getOrDefault(AppFont.DEFAULT)
+        reduceAnimation.value = prefs.getBoolean(KEY_REDUCE_ANIMATION, false)
+        reduceDynamicBlur.value = prefs.getBoolean(KEY_REDUCE_BLUR, false)
+        disableBlendEffects.value = prefs.getBoolean(KEY_DISABLE_BLEND_EFFECTS, false)
+        liquidGlass.value = prefs.getBoolean(KEY_LIQUID_GLASS, true)
+        glassPerformance.value = prefs.getBoolean(KEY_GLASS_PERFORMANCE, false)
+        progressiveBlur.value = prefs.getBoolean(KEY_PROGRESSIVE_BLUR, false)
+        glassLevel.value = prefs.getFloat(KEY_GLASS_LEVEL, 1.0f).coerceIn(0f, 2f)
+        pillColorStrength.value = prefs.getFloat(KEY_PILL_COLOR_STRENGTH, 1.0f).coerceIn(0.35f, 1.50f)
+        disableAllAnimations.value = prefs.getBoolean(KEY_DISABLE_ALL_ANIMATIONS, false)
+        disableDockAnimation.value = prefs.getBoolean(KEY_DISABLE_DOCK_ANIMATION, false)
+        disableSwitchAnimation.value = prefs.getBoolean(KEY_DISABLE_SWITCH_ANIMATION, false)
+        disableTouchBounce.value = prefs.getBoolean(KEY_DISABLE_TOUCH_BOUNCE, false)
+        lowRamMode.value = prefs.getBoolean(KEY_LOW_RAM_MODE, false)
+        performanceRefreshRate.value = prefs.getInt(KEY_PERFORMANCE_REFRESH_RATE, DEFAULT_PERFORMANCE_REFRESH_RATE)
+        showNerdStats.value = prefs.getBoolean(KEY_NERD_STATS, false)
+        stopOnTaskRemoved.value = prefs.getBoolean(KEY_STOP_ON_TASK_REMOVED, true)
+        hideVolumeBar.value = prefs.getBoolean(KEY_HIDE_VOLUME_BAR, false)
+        hideStatusBarInPlayer.value = prefs.getBoolean(KEY_HIDE_STATUS_BAR_IN_PLAYER, false)
+        hideSongStatus.value = prefs.getBoolean(KEY_HIDE_SONG_STATUS, false)
+        showQueueHistory.value = prefs.getBoolean(KEY_SHOW_QUEUE_HISTORY, false)
+        swipeToPlayNext.value = prefs.getBoolean(KEY_SWIPE_TO_PLAY_NEXT, false)
+        lyricsBlur.value = prefs.getBoolean(KEY_LYRICS_BLUR, true)
         animatedCanvas.value = prefs.getBoolean(KEY_ANIMATED_CANVAS, true)
         canvasOverCellular.value = prefs.getBoolean(KEY_CANVAS_OVER_CELLULAR, false)
         canvasAutoHide.value = prefs.getBoolean("spotify_canvas_auto_hide", true)
@@ -493,6 +538,24 @@ object AppSettings {
         }.getOrDefault(LastPlayerScreen.MAIN)
         syncedLyrics.value = prefs.getBoolean(KEY_SYNCED_LYRICS, true)
         hideLyricsPreview.value = prefs.getBoolean(KEY_HIDE_LYRICS_PREVIEW, false)
+        translationLanguage.value = prefs.getString(KEY_TRANSLATION_LANGUAGE, "").orEmpty()
+        showTotalDuration.value = prefs.getBoolean(KEY_SHOW_TOTAL_DURATION, false)
+        lyricsCardLogo.value = prefs.getBoolean(KEY_LYRICS_CARD_LOGO, true)
+        lastfmEnabled.value = prefs.getBoolean(KEY_LASTFM_ENABLED, false)
+        sleepTimerFadeOut.value = prefs.getBoolean(KEY_SLEEP_TIMER_FADE_OUT, true)
+        lastfmUsername.value = prefs.getString(KEY_LASTFM_USERNAME, "").orEmpty()
+        lastfmSessionKey.value = prefs.getString(KEY_LASTFM_SESSION_KEY, "").orEmpty()
+        lastfmApiKey.value = prefs.getString(KEY_LASTFM_API_KEY, "").orEmpty()
+            .ifBlank { com.nejuni.juni.BuildConfig.LASTFM_API_KEY }
+        lastfmSecret.value = prefs.getString(KEY_LASTFM_SECRET, "").orEmpty()
+            .ifBlank { com.nejuni.juni.BuildConfig.LASTFM_SECRET }
+        lastfmEndpoint.value = prefs.getString(KEY_LASTFM_ENDPOINT, "").orEmpty()
+        lastfmScrobbleEnabled.value = prefs.getBoolean(KEY_LASTFM_SCROBBLE_ENABLED, false)
+        lastfmNowPlaying.value = prefs.getBoolean(KEY_LASTFM_NOW_PLAYING, false) && lastfmScrobbleEnabled.value
+        lastfmPrimaryArtistOnly.value = prefs.getBoolean(KEY_LASTFM_PRIMARY_ARTIST_ONLY, false)
+        scrobbleMinDuration.value = prefs.getInt(KEY_SCROBBLE_MIN_DURATION, 30)
+        scrobbleDelayPercent.value = prefs.getFloat(KEY_SCROBBLE_DELAY_PERCENT, 0.5f)
+        scrobbleDelaySeconds.value = prefs.getInt(KEY_SCROBBLE_DELAY_SECONDS, 180)
         prefs.edit()
             .remove("prioritize_syllable_sync").remove("paxsenix_api_key")
             .apply()
@@ -604,6 +667,11 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_SKIP_SILENCE, value).apply()
     }
 
+    fun setSleepTimerFadeOut(value: Boolean) {
+        sleepTimerFadeOut.value = value
+        prefs.edit().putBoolean(KEY_SLEEP_TIMER_FADE_OUT, value).apply()
+    }
+
     fun setSpatialAudio(value: Boolean) {
         spatialAudio.value = value
         prefs.edit().putBoolean(KEY_SPATIAL_AUDIO, value).apply()
@@ -695,10 +763,7 @@ object AppSettings {
 
     fun setReduceAnimation(value: Boolean) {
         reduceAnimation.value = value
-        if (value) highPerformanceMode.value = false
-        val editor = prefs.edit().putBoolean(KEY_REDUCE_ANIMATION, value)
-        if (value) editor.putBoolean(KEY_HIGH_PERFORMANCE_MODE, false)
-        editor.apply()
+        prefs.edit().putBoolean(KEY_REDUCE_ANIMATION, value).apply()
     }
 
     fun setDiwaliGreetingShown() {
@@ -743,10 +808,7 @@ object AppSettings {
 
     fun setReduceDynamicBlur(value: Boolean) {
         reduceDynamicBlur.value = value
-        if (value) highPerformanceMode.value = false
-        val editor = prefs.edit().putBoolean(KEY_REDUCE_BLUR, value)
-        if (value) editor.putBoolean(KEY_HIGH_PERFORMANCE_MODE, false)
-        editor.apply()
+        prefs.edit().putBoolean(KEY_REDUCE_BLUR, value).apply()
     }
 
     fun setLiquidGlass(value: Boolean) {
@@ -764,18 +826,41 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_PROGRESSIVE_BLUR, value).apply()
     }
 
-    fun setHighPerformanceMode(value: Boolean) {
-        highPerformanceMode.value = value
-        if (value) {
-            reduceAnimation.value = false
-            reduceDynamicBlur.value = false
-        }
-        val editor = prefs.edit().putBoolean(KEY_HIGH_PERFORMANCE_MODE, value)
-        if (value) {
-            editor.putBoolean(KEY_REDUCE_ANIMATION, false)
-            editor.putBoolean(KEY_REDUCE_BLUR, false)
-        }
-        editor.apply()
+    fun setGlassLevel(value: Float) {
+        val clamped = value.coerceIn(0f, 2f)
+        glassLevel.value = clamped
+        prefs.edit().putFloat(KEY_GLASS_LEVEL, clamped).apply()
+    }
+
+    fun setPillColorStrength(value: Float) {
+        val clamped = value.coerceIn(0.35f, 1.50f)
+        pillColorStrength.value = clamped
+        prefs.edit().putFloat(KEY_PILL_COLOR_STRENGTH, clamped).apply()
+    }
+
+    fun setDisableAllAnimations(value: Boolean) {
+        disableAllAnimations.value = value
+        prefs.edit().putBoolean(KEY_DISABLE_ALL_ANIMATIONS, value).apply()
+    }
+
+    fun setDisableDockAnimation(value: Boolean) {
+        disableDockAnimation.value = value
+        prefs.edit().putBoolean(KEY_DISABLE_DOCK_ANIMATION, value).apply()
+    }
+
+    fun setDisableSwitchAnimation(value: Boolean) {
+        disableSwitchAnimation.value = value
+        prefs.edit().putBoolean(KEY_DISABLE_SWITCH_ANIMATION, value).apply()
+    }
+
+    fun setDisableTouchBounce(value: Boolean) {
+        disableTouchBounce.value = value
+        prefs.edit().putBoolean(KEY_DISABLE_TOUCH_BOUNCE, value).apply()
+    }
+
+    fun setLowRamMode(value: Boolean) {
+        lowRamMode.value = value
+        prefs.edit().putBoolean(KEY_LOW_RAM_MODE, value).apply()
     }
 
     fun setPerformanceRefreshRate(value: Int) {
@@ -1007,13 +1092,14 @@ object AppSettings {
     private const val DEFAULT_PERFORMANCE_REFRESH_RATE = 120
 
     private fun normalizePerformanceRefreshRate(value: Int): Int =
-        value.takeIf { it in 50..240 } ?: DEFAULT_PERFORMANCE_REFRESH_RATE
+        if (value == 0) 0 else value.takeIf { it in 50..240 } ?: DEFAULT_PERFORMANCE_REFRESH_RATE
 
     private const val KEY_QUALITY_LEGACY = "audio_quality"
     private const val KEY_QUALITY_WIFI = "audio_quality_wifi"
     private const val KEY_QUALITY_CELLULAR = "audio_quality_cellular"
     private const val KEY_CROSSFADE = "crossfade_seconds"
     private const val KEY_SKIP_SILENCE = "skip_silence"
+    private const val KEY_SLEEP_TIMER_FADE_OUT = "sleep_timer_fade_out"
     private const val KEY_OUTPUT_PCM_MODE = "output_pcm_mode"
     private const val KEY_PREFER_USB_DAC = "prefer_usb_dac"
     private const val KEY_BIT_PERFECT_MODE = "bit_perfect_mode"
@@ -1038,8 +1124,14 @@ object AppSettings {
     private const val KEY_NERD_STATS = "show_nerd_stats"
     private const val KEY_REDUCE_ANIMATION = "reduce_animation"
     private const val KEY_DIWALI_GREETING_SHOWN = "diwali_greeting_2026_shown"
-    private const val KEY_HIGH_PERFORMANCE_MODE = "high_performance_mode"
     private const val KEY_PERFORMANCE_REFRESH_RATE = "performance_refresh_rate"
+    private const val KEY_GLASS_LEVEL = "glass_level"
+    private const val KEY_PILL_COLOR_STRENGTH = "pill_color_strength"
+    private const val KEY_DISABLE_ALL_ANIMATIONS = "disable_all_animations"
+    private const val KEY_DISABLE_DOCK_ANIMATION = "disable_dock_animation"
+    private const val KEY_DISABLE_SWITCH_ANIMATION = "disable_switch_animation"
+    private const val KEY_DISABLE_TOUCH_BOUNCE = "disable_touch_bounce"
+    private const val KEY_LOW_RAM_MODE = "low_ram_mode"
     private const val KEY_STOP_ON_TASK_REMOVED = "stop_on_task_removed"
     private const val KEY_HIDE_VOLUME_BAR = "hide_volume_bar"
     private const val KEY_HIDE_STATUS_BAR_IN_PLAYER = "hide_status_bar_in_player"
@@ -1072,6 +1164,121 @@ object AppSettings {
 
 
     private const val KEY_LAST_VERSION_CODE = "last_version_code"
+    private const val KEY_TRANSLATION_LANGUAGE = "translation_language"
+    private const val KEY_SHOW_TOTAL_DURATION = "show_total_duration"
+    private const val KEY_LYRICS_CARD_LOGO = "lyrics_card_logo"
+    private const val KEY_LASTFM_ENABLED = "lastfm_enabled"
+    private const val KEY_LASTFM_USERNAME = "lastfm_username"
+    private const val KEY_LASTFM_SESSION_KEY = "lastfm_session_key"
+    private const val KEY_LASTFM_API_KEY = "lastfm_api_key"
+    private const val KEY_LASTFM_SECRET = "lastfm_secret"
+    private const val KEY_LASTFM_ENDPOINT = "lastfm_endpoint"
+    private const val KEY_LASTFM_SCROBBLE_ENABLED = "lastfm_scrobble_enabled"
+    private const val KEY_LASTFM_NOW_PLAYING = "lastfm_now_playing"
+    private const val KEY_LASTFM_PRIMARY_ARTIST_ONLY = "lastfm_primary_artist_only"
+    private const val KEY_SCROBBLE_MIN_DURATION = "scrobble_min_duration"
+    private const val KEY_SCROBBLE_DELAY_PERCENT = "scrobble_delay_percent"
+    private const val KEY_SCROBBLE_DELAY_SECONDS = "scrobble_delay_seconds"
+
+    val translationLanguage = MutableStateFlow("")
+    val showTotalDuration = MutableStateFlow(false)
+    val lyricsCardLogo = MutableStateFlow(true)
+    val lastfmEnabled = MutableStateFlow(false)
+    val lastfmUsername = MutableStateFlow("")
+    val lastfmSessionKey = MutableStateFlow("")
+    val lastfmApiKey = MutableStateFlow("")
+    val lastfmSecret = MutableStateFlow("")
+    val lastfmEndpoint = MutableStateFlow("")
+    val lastfmScrobbleEnabled = MutableStateFlow(false)
+    val lastfmNowPlaying = MutableStateFlow(false)
+    val lastfmPrimaryArtistOnly = MutableStateFlow(false)
+    val scrobbleMinDuration = MutableStateFlow(30)
+    val scrobbleDelayPercent = MutableStateFlow(0.5f)
+    val scrobbleDelaySeconds = MutableStateFlow(180)
+
+    val scrobblingAvailable: Boolean
+        get() = lastfmApiKey.value.isNotBlank() && lastfmSecret.value.isNotBlank()
+
+    fun setTranslationLanguage(value: String) {
+        translationLanguage.value = value
+        prefs.edit().putString(KEY_TRANSLATION_LANGUAGE, value).apply()
+    }
+
+    fun setShowTotalDuration(value: Boolean) {
+        showTotalDuration.value = value
+        prefs.edit().putBoolean(KEY_SHOW_TOTAL_DURATION, value).apply()
+    }
+
+    fun setLyricsCardLogo(value: Boolean) {
+        lyricsCardLogo.value = value
+        prefs.edit().putBoolean(KEY_LYRICS_CARD_LOGO, value).apply()
+    }
+
+    fun setLastfmEnabled(value: Boolean) {
+        lastfmEnabled.value = value
+        prefs.edit().putBoolean(KEY_LASTFM_ENABLED, value).apply()
+    }
+
+    fun setLastfmUsername(value: String) {
+        lastfmUsername.value = value
+        prefs.edit().putString(KEY_LASTFM_USERNAME, value).apply()
+    }
+
+    fun setLastfmSessionKey(value: String) {
+        lastfmSessionKey.value = value
+        prefs.edit().putString(KEY_LASTFM_SESSION_KEY, value).apply()
+        if (value.isBlank()) com.nejuni.juni.data.scrobbling.ScrobbleRetry.clearLastFm()
+    }
+
+    fun setLastfmApiKey(value: String) {
+        lastfmApiKey.value = value
+        prefs.edit().putString(KEY_LASTFM_API_KEY, value).apply()
+    }
+
+    fun setLastfmSecret(value: String) {
+        lastfmSecret.value = value
+        prefs.edit().putString(KEY_LASTFM_SECRET, value).apply()
+    }
+
+    fun setLastfmEndpoint(value: String) {
+        lastfmEndpoint.value = value
+        prefs.edit().putString(KEY_LASTFM_ENDPOINT, value).apply()
+    }
+
+    fun setLastfmScrobbleEnabled(value: Boolean) {
+        lastfmScrobbleEnabled.value = value
+        if (!value) lastfmNowPlaying.value = false
+        prefs.edit()
+            .putBoolean(KEY_LASTFM_SCROBBLE_ENABLED, value)
+            .putBoolean(KEY_LASTFM_NOW_PLAYING, if (value) lastfmNowPlaying.value else false)
+            .apply()
+    }
+
+    fun setLastfmNowPlaying(value: Boolean) {
+        if (!lastfmScrobbleEnabled.value && value) return
+        lastfmNowPlaying.value = value
+        prefs.edit().putBoolean(KEY_LASTFM_NOW_PLAYING, value).apply()
+    }
+
+    fun setLastfmPrimaryArtistOnly(value: Boolean) {
+        lastfmPrimaryArtistOnly.value = value
+        prefs.edit().putBoolean(KEY_LASTFM_PRIMARY_ARTIST_ONLY, value).apply()
+    }
+
+    fun setScrobbleMinDuration(value: Int) {
+        scrobbleMinDuration.value = value
+        prefs.edit().putInt(KEY_SCROBBLE_MIN_DURATION, value).apply()
+    }
+
+    fun setScrobbleDelayPercent(value: Float) {
+        scrobbleDelayPercent.value = value
+        prefs.edit().putFloat(KEY_SCROBBLE_DELAY_PERCENT, value).apply()
+    }
+
+    fun setScrobbleDelaySeconds(value: Int) {
+        scrobbleDelaySeconds.value = value
+        prefs.edit().putInt(KEY_SCROBBLE_DELAY_SECONDS, value).apply()
+    }
 }
 
 

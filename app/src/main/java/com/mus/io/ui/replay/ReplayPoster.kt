@@ -406,14 +406,12 @@ private fun drawHeader(
     val brand = type.heading(46f, 0xE6FFFFFF.toInt()).apply {
         textAlign = Paint.Align.RIGHT
     }
-    canvas.drawText("juni", POSTER_W - MARGIN, 132f, brand)
+    canvas.drawText("BitChord", POSTER_W - MARGIN, 132f, brand)
     // The mark, to the left of the word, exactly as the story header and the
     // card carry it. Without it the one artefact of this app that ends up in
     // somebody else's chat was the only place the logo didn't appear.
-    val wordWidth = brand.measureText("juni")
-    val brandMetrics = brand.fontMetrics
-    val brandCenterY = 132f + (brandMetrics.ascent + brandMetrics.descent) / 2f
-    drawLogo(canvas, context, POSTER_W - MARGIN - wordWidth - LOGO_GAP, brandCenterY)
+    val wordWidth = brand.measureText("BitChord")
+    drawLogo(canvas, context, POSTER_W - MARGIN - wordWidth - LOGO_GAP, 132f)
 
     val credit = listOfNotNull(
         holder.ifBlank { context.getString(R.string.default_replay_holder) },
@@ -588,7 +586,7 @@ private fun drawGenres(canvas: Canvas, context: Context, type: Fonts, summary: R
 
 private fun drawFooter(canvas: Canvas, context: Context, type: Fonts) {
     canvas.drawText(
-        context.getString(R.string.counted_on_device_with_bit),
+        context.getString(R.string.counted_on_device_with_bitchord),
         MARGIN,
         POSTER_H - 64f,
         type.label(24f, 0x73FFFFFF, tracking = 0.08f),
@@ -694,19 +692,19 @@ private fun drawRuns(
 }
 
 /**
- * The Juni mark, vertically centred with the word beside it.
+ * The BitChord mark, baseline-aligned with the word beside it.
  *
  * The same vector the app draws everywhere, tinted and given bounds rather than
  * rasterised to a PNG first — a vector drawable renders into an ordinary canvas
  * on every version this app supports, so there is nothing to be gained by
  * keeping a second copy of the logo around at a fixed size.
  */
-internal fun drawLogo(canvas: Canvas, context: Context, right: Float, centerY: Float) {
+internal fun drawLogo(canvas: Canvas, context: Context, right: Float, baseline: Float) {
     val logo = runCatching {
         ResourcesCompat.getDrawable(context.resources, R.drawable.ic_logo, null)
     }.getOrNull() ?: return
     val left = right - LOGO_W
-    val top = centerY - LOGO_H / 2f
+    val top = baseline - LOGO_H
     logo.setTint(0xE6FFFFFF.toInt())
     logo.setBounds(left.toInt(), top.toInt(), (left + LOGO_W).toInt(), (top + LOGO_H).toInt())
     logo.draw(canvas)
@@ -769,9 +767,9 @@ private const val POSTER_H = 1920
 
 private const val MARGIN = 72f
 
-/** The mark's drawn size, at the wave's 4:3 ratio. */
-private const val LOGO_W = 80f
-private const val LOGO_H = 60f
+/** The mark's drawn size. 730×484 in the vector, so this keeps its proportions. */
+private const val LOGO_W = 66f
+private const val LOGO_H = 44f
 private const val LOGO_GAP = 20f
 
 /** The width type and artwork are laid out in. */

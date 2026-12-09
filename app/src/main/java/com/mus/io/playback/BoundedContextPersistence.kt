@@ -352,6 +352,7 @@ object BoundedContextPersistence {
         val consumedThisCycle: List<Int>,
         val lastCycleFinalCanonicalIndex: Int?,
         val plannedCycles: List<StoredCycle> = emptyList(),
+        val excludedEntries: List<StoredExclusion> = emptyList(),
     ) {
         fun toSnapshot(): QueueWindowSnapshot? {
             if (canonicalSize < 0 || order.size != canonicalSize) return null
@@ -369,6 +370,9 @@ object BoundedContextPersistence {
                 plannedCycles = plannedCycles.map {
                     QueueWindowCycleSnapshot(it.cycleId, it.order)
                 },
+                excludedEntries = excludedEntries.map {
+                    QueueWindowEntry(it.canonicalIndex, it.cycleId)
+                },
             )
         }
 
@@ -384,6 +388,20 @@ object BoundedContextPersistence {
                 consumedThisCycle = snapshot.consumedThisCycle,
                 lastCycleFinalCanonicalIndex = snapshot.lastCycleFinalCanonicalIndex,
                 plannedCycles = snapshot.plannedCycles.map(StoredCycle::from),
+                excludedEntries = snapshot.excludedEntries.map(StoredExclusion::from),
+            )
+        }
+    }
+
+    @Serializable
+    private data class StoredExclusion(
+        val canonicalIndex: Int,
+        val cycleId: Long,
+    ) {
+        companion object {
+            fun from(entry: QueueWindowEntry) = StoredExclusion(
+                canonicalIndex = entry.canonicalIndex,
+                cycleId = entry.cycleId,
             )
         }
     }
@@ -462,7 +480,6 @@ object BoundedContextPersistence {
         val playbackSource: String? = null,
         val playbackSourceType: String? = null,
         val playbackSourceId: String? = null,
-        val localFileSizeBytes: Long? = null,
     ) {
         fun toSong(): Song? {
             if (videoId.isBlank()) return null
@@ -497,7 +514,6 @@ object BoundedContextPersistence {
                 playbackSource = playbackSource,
                 playbackSourceType = sourceType,
                 playbackSourceId = playbackSourceId,
-                localFileSizeBytes = localFileSizeBytes,
             )
         }
 
@@ -528,7 +544,6 @@ object BoundedContextPersistence {
                 playbackSource = song.playbackSource,
                 playbackSourceType = song.playbackSourceType?.name,
                 playbackSourceId = song.playbackSourceId,
-                localFileSizeBytes = song.localFileSizeBytes,
             )
         }
     }
@@ -642,7 +657,7 @@ object BoundedContextPersistence {
     private const val MAX_PHYSICAL_ENTRIES = 100_000
     private const val MAX_HISTORY = 25
     private const val MAX_CONTEXT_UPCOMING = 25
-    private const val PREFS_NAME = "juni_bounded_context"
+    private const val PREFS_NAME = "bitchord_bounded_context"
     private const val KEY_STATE = "state"
     private const val KEY_CURRENT_ENTRY_ID = "current_entry_id"
     private const val KEY_POSITION = "position"

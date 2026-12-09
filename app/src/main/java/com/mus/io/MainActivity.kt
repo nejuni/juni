@@ -41,7 +41,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.key
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.width
@@ -143,6 +145,21 @@ import com.nejuni.juni.playback.toMediaItem
 import com.nejuni.juni.playback.toSong
 import com.nejuni.juni.playback.toggleShuffle
 import com.nejuni.juni.playback.clearQueue
+import com.nejuni.juni.playback.QueueScreenUndo
+import com.nejuni.juni.playback.clearUserQueueWithUndo
+import com.nejuni.juni.playback.moveQueueEntryToUser
+import com.nejuni.juni.playback.removeQueueEntriesWithUndo
+import com.nejuni.juni.playback.removeQueueItemWithUndo
+import com.nejuni.juni.playback.replayFromHistory
+import com.nejuni.juni.playback.setQueueDragActive
+import com.nejuni.juni.playback.undoQueueEdit
+import com.nejuni.juni.ui.components.QueuePlaylistPicker
+import com.nejuni.juni.ui.components.ReorderPlaylistPage
+import com.nejuni.juni.ui.player.QueueBulkAction
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.foundation.gestures.animateScrollBy
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
 import com.nejuni.juni.ui.components.BrowseActionsMenu
 import com.nejuni.juni.ui.components.BrowseTarget
 import com.nejuni.juni.ui.components.ConfirmationAlert
@@ -168,6 +185,8 @@ import com.nejuni.juni.ui.components.floatingtabbar.rememberFloatingTabBarScroll
 import com.nejuni.juni.ui.components.FrostedTopBar
 import com.nejuni.juni.ui.components.LocalAppBackdrop
 import com.nejuni.juni.ui.components.LocalLiquidGlassEnabled
+import com.nejuni.juni.ui.theme.JuniGlassConfig
+import com.nejuni.juni.ui.theme.LocalJuniGlassConfig
 import com.nejuni.juni.ui.components.backdrop.backdrops.LayerBackdrop
 import com.nejuni.juni.ui.components.backdrop.backdrops.layerBackdrop
 import com.nejuni.juni.ui.components.backdrop.backdrops.rememberLayerBackdrop
@@ -185,6 +204,8 @@ import com.nejuni.juni.ui.components.optimizedHazeEffect
 import com.nejuni.juni.ui.components.topBarContentPadding
 import com.nejuni.juni.ui.components.topBarHeight
 import com.nejuni.juni.ui.components.AppLanguageDialog
+import com.nejuni.juni.ui.components.TranslationLanguageDialog
+import com.nejuni.juni.ui.screens.AccountAndScrobblingScreen
 import com.nejuni.juni.ui.icons.JuniIcons
 import com.nejuni.juni.ui.icons.SfIcons
 import androidx.media3.common.Player
@@ -288,18 +309,48 @@ class MainActivity : AppCompatActivity() {
         setContent {
             val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
             val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
-            val highPerformance by AppSettings.highPerformanceMode.collectAsStateWithLifecycle()
             val liquidGlassEnabled by AppSettings.liquidGlass.collectAsStateWithLifecycle()
+            val glassLevel by AppSettings.glassLevel.collectAsStateWithLifecycle()
+            val pillColorStrength by AppSettings.pillColorStrength.collectAsStateWithLifecycle()
+            val disableAllAnimations by AppSettings.disableAllAnimations.collectAsStateWithLifecycle()
+            val disableDockAnimation by AppSettings.disableDockAnimation.collectAsStateWithLifecycle()
+            val disableSwitchAnimation by AppSettings.disableSwitchAnimation.collectAsStateWithLifecycle()
+            val disableTouchBounce by AppSettings.disableTouchBounce.collectAsStateWithLifecycle()
+            val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+            val lowRamMode by AppSettings.lowRamMode.collectAsStateWithLifecycle()
             val iosOverscrollFactory = rememberIosOverscrollFactory()
             val performanceRefreshRate by AppSettings.performanceRefreshRate.collectAsStateWithLifecycle()
             val composeView = LocalView.current
-            LaunchedEffect(highPerformance, performanceRefreshRate, composeView) {
-                applyPerformanceMode(highPerformance, performanceRefreshRate, composeView)
+            LaunchedEffect(performanceRefreshRate, composeView) {
+                applyRefreshRatePreference(performanceRefreshRate, composeView)
             }
             val darkTheme = when (theme) {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
+            }
+            val juniGlassConfig = remember(
+                darkTheme,
+                glassLevel,
+                pillColorStrength,
+                disableAllAnimations,
+                disableDockAnimation,
+                disableSwitchAnimation,
+                disableTouchBounce,
+                reduceDynamicBlur,
+                lowRamMode,
+            ) {
+                JuniGlassConfig(
+                    dark = darkTheme,
+                    glassLevel = glassLevel,
+                    pillColorStrength = pillColorStrength,
+                    disableAllAnimations = disableAllAnimations,
+                    disableDockAnimation = disableDockAnimation,
+                    disableSwitchAnimation = disableSwitchAnimation,
+                    disableTouchBounce = disableTouchBounce,
+                    disableGlassBlur = reduceDynamicBlur,
+                    lowRamMode = lowRamMode,
+                )
             }
             juniTheme(darkTheme = darkTheme, font = appFont) {
                 // The glass surfaces sample this layer, and a layer records only
@@ -323,6 +374,7 @@ class MainActivity : AppCompatActivity() {
                     LocalOverscrollFactory provides iosOverscrollFactory,
                     LocalLiquidGlassEnabled provides liquidGlassEnabled,
                     LocalAppBackdrop provides appBackdrop,
+                    LocalJuniGlassConfig provides juniGlassConfig,
                 ) {
                 // The window's width, measured rather than asked for.
                 //
@@ -362,11 +414,15 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * Requests a window refresh rate without forcing a display mode or
-     * resolution. Android may still lower it for temperature, battery state or
-     * hardware limits, which is why Settings describes this as a preference.
+     * resolution. When [refreshRate] is 0 (Auto), Android's default policy runs.
      */
-    private fun applyPerformanceMode(enabled: Boolean, refreshRate: Int, composeView: View) {
-        val supportedRefreshRate = composeView.display.resolvePerformanceRefreshRate(refreshRate)
+    private fun applyRefreshRatePreference(refreshRate: Int, composeView: View) {
+        val enabled = refreshRate > 0
+        val supportedRefreshRate = if (enabled) {
+            composeView.display.resolvePerformanceRefreshRate(refreshRate)
+        } else {
+            0
+        }
         window.attributes = window.attributes.apply {
             preferredRefreshRate = if (enabled) supportedRefreshRate.toFloat() else 0f
         }
@@ -513,6 +569,7 @@ private fun juniApp(
     var confirmBitPerfect by remember { mutableStateOf<BitPerfectMode?>(null) }
     var confirmFixedVolume by remember { mutableStateOf(false) }
     var showAppLanguage by remember { mutableStateOf(false) }
+    var showTranslationLanguage by remember { mutableStateOf(false) }
     var songActions by remember { mutableStateOf<Song?>(null) }
     var showLyricsOffset by remember { mutableStateOf(false) }
     /**
@@ -583,7 +640,9 @@ private fun juniApp(
     var browseMenuAnchor by remember { mutableStateOf<Rect?>(null) }
     /** Rename asked for from the menu, which hands it on to a sheet holding only the form. */
     var browseRenameInSheet by remember { mutableStateOf(false) }
-    /** The playlist being rearranged, or null when the reorder page is shut. */
+    var reorderingPlaylistId by remember { mutableStateOf<String?>(null) }
+    var queuePlaylistSongs by remember { mutableStateOf<List<Song>?>(null) }
+    var queuePlaylistCompletion by remember { mutableStateOf<CompletableDeferred<Boolean>?>(null) }
     /** An album or playlist: lifted when it was a hold, else hung off the ⋯ that was tapped. */
     val openBrowseMenu: (BrowseTarget) -> Unit = { target ->
         browseMenuOrigin = LongPressOrigin.consume()
@@ -720,8 +779,16 @@ private fun juniApp(
     val controller = rememberMediaController()
     val player = rememberPlayerState(controller)
     val playPauseBusy = player.isLoading
+    val queueUndo by QueueScreenUndo.notice.collectAsStateWithLifecycle()
+    var queueUndoNotice by remember { mutableStateOf<QueueActionNotice?>(null) }
     var queueNotice by remember { mutableStateOf<QueueActionNotice?>(null) }
     var queueNoticeId by remember { mutableIntStateOf(0) }
+    LaunchedEffect(queueUndo) {
+        queueUndoNotice = queueUndo?.let { notice ->
+            queueNoticeId += 1
+            QueueActionNotice(queueNoticeId, notice.message)
+        }
+    }
     val showQueueNotice: (String) -> Unit = { message ->
         queueNoticeId += 1
         queueNotice = QueueActionNotice(queueNoticeId, message)
@@ -1281,7 +1348,36 @@ private fun juniApp(
     // See [rememberReplayState].
     val replayOpen = route == AppRoute.Replay || replayStory != null || showReplayShare ||
         (selectedTab == TAB_LIBRARY && detail == null && route == null)
-    val (replay, setReplayPeriod) = rememberReplayState(replayOpen)
+    val (replay, setReplayPeriod) = rememberReplayState(
+        active = replayOpen,
+        pageOpen = route == AppRoute.Replay || replayStory != null || showReplayShare,
+    )
+
+    val performQueueBulkAction: suspend (List<Song>, QueueBulkAction) -> Boolean = { songs, action ->
+        try {
+            when (action) {
+                QueueBulkAction.PLAYLIST -> if (queuePlaylistSongs != null) false else {
+                    val completion = CompletableDeferred<Boolean>()
+                    queuePlaylistCompletion = completion
+                    queuePlaylistSongs = songs
+                    try {
+                        completion.await()
+                    } finally {
+                        if (queuePlaylistCompletion === completion) {
+                            queuePlaylistCompletion = null
+                            queuePlaylistSongs = null
+                        }
+                    }
+                }
+                QueueBulkAction.DOWNLOAD -> false
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            Toast.makeText(context, R.string.failed, Toast.LENGTH_SHORT).show()
+            false
+        }
+    }
 
     // ---- The track in the player ----
     val playerSong = player.song
@@ -1374,16 +1470,48 @@ private fun juniApp(
             },
             onJumpTo = { index ->
                 controller?.let { c ->
-                    // The session applies the jump plan to its own player (see
-                    // its seekTo override); editing the queue from here would
-                    // round-trip every item through the controller and lose
-                    // their bounded-window metadata.
-                    c.seekTo(index, 0L)
-                    c.play()
+                    val historySong = player.queue.getOrNull(index)
+                        ?.takeIf { index < c.currentMediaItemIndex }
+                    if (historySong == null) {
+                        c.seekTo(index, 0L)
+                        c.play()
+                    } else {
+                        scope.launch {
+                            if (!c.replayFromHistory(index, historySong)) c.seekTo(index, 0L)
+                            c.play()
+                        }
+                    }
                 }
             },
-            onRemoveFromQueue = { controller?.removeMediaItem(it) },
+            onRemoveFromQueue = { index ->
+                val queueSong = player.queue.getOrNull(index)
+                val c = controller
+                if (c != null && queueSong != null) scope.launch { c.removeQueueItemWithUndo(index, queueSong) }
+            },
+            onQueueSwipeToQueue = { index, queueSong -> controller?.moveQueueEntryToUser(index, queueSong) ?: false },
+            onQueueBulkAction = performQueueBulkAction,
+            onQueueRemoveEntries = { entries ->
+                controller?.removeQueueEntriesWithUndo(entries)
+                Unit
+            },
+            onQueueAddAllToPlaylist = { songs ->
+                scope.launch { performQueueBulkAction(songs, QueueBulkAction.PLAYLIST) }
+            },
+            queueUndoNotice = { queueHaze ->
+                QueueActionNoticeHost(
+                    notice = queueUndoNotice,
+                    hazeState = queueHaze,
+                    modifier = Modifier.navigationBarsPadding(),
+                    actionLabel = stringResource(R.string.queue_undo_action),
+                    onAction = {
+                        val token = queueUndo?.token
+                        val c = controller
+                        if (c != null && token != null) scope.launch { c.undoQueueEdit(token) }
+                    },
+                )
+            },
             onMoveInQueue = { from, to -> controller?.moveMediaItem(from, to) },
+            onQueueDragActiveChange = { active -> controller?.setQueueDragActive(active) },
             // The enriched copy, not player.song — otherwise the menu
             // hides the album and artist rows even once their browse
             // ids have been resolved.
@@ -1469,13 +1597,31 @@ private fun juniApp(
                 }
             },
             lyrics = lyrics,
+            lyricsSource = null,
+            lyricsProviderStates = emptyMap(),
+            onSelectLyricsProvider = {},
             lyricsUnavailable = lyricsChecked && lyrics.isNullOrEmpty(),
             lyricsOffsetOpen = showLyricsOffset,
             onDismissLyricsOffset = { showLyricsOffset = false },
+            audioVersionSwitching = false,
+            qualityUpgraded = false,
+            autoplayEnabled = false,
+            signedIn = false,
+            accountName = null,
+            previousRestarts = {
+                controller?.let {
+                    it.currentPosition > it.maxSeekToPreviousPosition || !it.hasPreviousMediaItem()
+                } ?: true
+            },
+            currentPlaybackSong = { controller?.currentMediaItem?.toSong() },
+            onBlockedControl = {},
+            onToggleAutoplay = {},
+            onListenTogether = {},
             onClearQueue = {
-                // Keep what's playing and context/autoplay; drop user-queued tracks.
                 controller?.let { c ->
-                    QueueCoordinator.clearUserQueue(c)
+                    scope.launch {
+                        if (!c.clearUserQueueWithUndo()) QueueCoordinator.clearUserQueue(c)
+                    }
                 }
             },
         )
@@ -1693,6 +1839,8 @@ private fun juniApp(
                                 onConfirmBitPerfect = { confirmBitPerfect = it },
                                 contentPadding = listPadding,
                             )
+                        } else if (pageRoute == AppRoute.AccountScrobbling) {
+                            AccountAndScrobblingScreen(contentPadding = listPadding)
                         } else if (pageRoute == AppRoute.Settings || pageRoute is AppRoute.SettingsSection) {
                             // The main page and every category's page are the
                             // one screen, each showing its own share of the rows.
@@ -1706,6 +1854,8 @@ private fun juniApp(
                                     replayLandingPage = ReplayStoryPage.INTRO
                                     navigator.push(AppRoute.Replay)
                                 },
+                                onOpenScrobbling = { navigator.push(AppRoute.AccountScrobbling) },
+                                onTranslationLanguage = { showTranslationLanguage = true },
                                 onAppLanguage = { showAppLanguage = true },
                                 rescanningLibrary = libraryScanning,
                                 scanProgress = libraryScanProgress,
@@ -1785,7 +1935,8 @@ private fun juniApp(
                                 val pageSongKeys =
                                     (page.songs as? UiState.Success)?.data.orEmpty().mapTo(HashSet()) { it.contextEntryKey() }
                                 val useBounded =
-                                    (page.type == BrowseType.ALBUM || page.type == BrowseType.PLAYLIST) &&
+                                    songSort == SongSort.DEFAULT &&
+                                        (page.type == BrowseType.ALBUM || page.type == BrowseType.PLAYLIST) &&
                                         selected?.contextEntryKey()?.let(pageSongKeys::contains) == true
                                 val latestPage = if (useBounded) {
                                     viewModel.takePlaybackContext(page.browseId)
@@ -1856,6 +2007,30 @@ private fun juniApp(
                                 // in the track menu.
                                 songSort = songSort,
                                 folder = folder,
+                                reorder = if (reorderingPlaylistId == page.browseId) {
+                                    OfflinePlaylists.get(page.browseId)?.takeUnless { it.isLiked }?.let { offline ->
+                                        { palette ->
+                                            ReorderPlaylistPage(
+                                                playlist = UserPlaylist(
+                                                    playlistId = offline.id,
+                                                    title = offline.title,
+                                                    subtitle = "",
+                                                    thumbnailUrl = null,
+                                                ),
+                                                entries = page.songs,
+                                                saving = false,
+                                                palette = palette,
+                                                onSave = { updated ->
+                                                    OfflinePlaylists.reorder(offline.browseId, updated)
+                                                    viewModel.reloadLocalDetail(offline.browseId)
+                                                    reorderingPlaylistId = null
+                                                },
+                                                onClose = { reorderingPlaylistId = null },
+                                                contentPadding = listPadding,
+                                            )
+                                        }
+                                    }
+                                } else null,
                                 contentPadding = listPadding,
                             )
                         } else when ((destination as? AppDestination.Tab)?.index ?: selectedTab) {
@@ -1970,10 +2145,12 @@ private fun juniApp(
                         is AppRoute.SettingsChoice -> stringResource(route.choice.title)
                         AppRoute.EqualizerPresets -> stringResource(R.string.equalizer_preset)
                         AppRoute.Replay -> stringResource(R.string.replay)
+                        AppRoute.AccountScrobbling -> stringResource(R.string.account_integrations)
                         null -> when {
                             detail != null -> detail.title.takeUnless { detail.browseId == "local:all" }.orEmpty()
                             else -> if (removedLibraryLanding || selectedTab == TAB_SEARCH) "" else libraryLabel
                         }
+                        else -> ""
                     },
                     // Every page, in either material, uses separated floating
                     // circles over the shared gradient — no full-width pane.
@@ -2206,12 +2383,14 @@ private fun juniApp(
                 // One tab handler, whichever bar is drawing it.
                 // A tab is a fresh start: everything pushed over the old one —
                 // routes and release pages alike — goes with it.
+                val scrollScope = rememberCoroutineScope()
+                var scrollJob by remember { mutableStateOf<Job?>(null) }
                 val onTabSelected: (Int) -> Unit = { index ->
+                    val alreadyOnTab = localMusicState != null &&
+                        route == null &&
+                        !localSearchOpen &&
+                        bottomSelectedIndex == index
                     if (localMusicState != null) {
-                        // Settings and other pushed pages sit above the local
-                        // library. Clear that stack before changing the local
-                        // category, otherwise the selected icon changes while
-                        // the pushed page keeps covering the library.
                         navigator.clearRoutes()
                         while (
                             viewModel.detailStack.value.isNotEmpty() &&
@@ -2223,19 +2402,27 @@ private fun juniApp(
                             localSearchOpen = true
                         } else {
                             localSearchOpen = false
-                            localMusicState.tab = when (index) {
+                            val nextTab = when (index) {
                                 0 -> LocalFolderTab.SONGS
                                 1 -> LocalFolderTab.ALBUMS
                                 3 -> LocalFolderTab.ARTISTS
                                 else -> LocalFolderTab.FOLDERS
                             }
+                            if (alreadyOnTab && localMusicState.tab == nextTab) {
+                                scrollJob?.cancel()
+                                scrollJob = scrollScope.launch { detailListState.scrollToTopEased() }
+                            }
+                            localMusicState.tab = nextTab
                         }
                     } else {
+                        val sameTab = route == null && detail == null && selectedTab == index
                         navigator.clear()
                         selectedTab = index
+                        if (sameTab && index != TAB_SEARCH) {
+                            scrollJob?.cancel()
+                            scrollJob = scrollScope.launch { currentListState.scrollToTopEased() }
+                        }
 
-                        // Every search tab tap resets the field, focuses it, and opens
-                        // the keyboard through SearchScreen's focus request.
                         if (index == TAB_SEARCH) {
                             viewModel.onQueryChange("")
                             if (LocalMediaRepository.hasStoragePermission(context)) {
@@ -2743,6 +2930,22 @@ private fun juniApp(
         }
 
 
+        queuePlaylistSongs?.let { targets ->
+            val completion = queuePlaylistCompletion
+            val finish: (Boolean) -> Unit = { completed ->
+                completion?.complete(completed)
+                if (queuePlaylistCompletion === completion) queuePlaylistSongs = null
+            }
+            key(completion) {
+                QueuePlaylistPicker(
+                    songs = targets,
+                    onNotice = { message -> Toast.makeText(context, message, Toast.LENGTH_LONG).show() },
+                    onComplete = { finish(true) },
+                    onDismiss = { finish(false) },
+                )
+            }
+        }
+
         // ---- Add to a device playlist / new device playlist ----
         // The sheet above over the offline player's own playlists, for a track
         // that is a file on this device. Nothing here waits on a network, so
@@ -2830,6 +3033,15 @@ private fun juniApp(
                 startRenaming = browseRenameInSheet,
                 onPlayNext = act(playSongsNext),
                 onAddToQueue = act(addSongsToQueue),
+                onAddToPlaylists = act { songs ->
+                    scope.launch { performQueueBulkAction(songs, QueueBulkAction.PLAYLIST) }
+                }.takeIf { target.type == BrowseType.ALBUM || target.type == BrowseType.PLAYLIST },
+                onReorder = offlineEditable?.let { p ->
+                    {
+                        browseActions = null
+                        reorderingPlaylistId = p.browseId
+                    }
+                },
                 onPlay = act { songs -> play(songs, 0) }.takeIf { target.fromCard },
                 onShuffle = act { songs ->
                     // As on a release page: shuffle goes on before the queue
@@ -2943,6 +3155,9 @@ private fun juniApp(
             FrostedSortMenu(
                 hazeState = hazeState,
                 selected = songSort,
+                offerTrackNumber = (detail?.songs as? UiState.Success)?.data
+                    .orEmpty()
+                    .any { it.trackNumber != null },
                 onSelect = { option ->
                     detail?.browseId?.let { AppSettings.setDetailSongSort(it, option) }
                     songSortMenuOpen = false
@@ -2978,6 +3193,14 @@ private fun juniApp(
             AppLanguageDialog(
                 hazeState = hazeState,
                 onDismiss = { showAppLanguage = false },
+            )
+        }
+
+        if (showTranslationLanguage) {
+            BackHandler { showTranslationLanguage = false }
+            TranslationLanguageDialog(
+                hazeState = hazeState,
+                onDismiss = { showTranslationLanguage = false },
             )
         }
 
@@ -3039,6 +3262,7 @@ private fun LibrarySort.localizedLabel(): String = when (this) {
 private fun FrostedSortMenu(
     hazeState: HazeState,
     selected: SongSort,
+    offerTrackNumber: Boolean,
     onSelect: (SongSort) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -3049,6 +3273,7 @@ private fun FrostedSortMenu(
         // track order (or the page's incoming order) after a sort.
         SongSort.entries
             .filter { it != SongSort.DATE_ADDED_ASC }
+            .filter { offerTrackNumber || it != SongSort.TRACK_NUMBER }
             .forEach { option ->
                 FrostedMenuRow(
                     label = option.localizedLabel(),
@@ -3179,6 +3404,7 @@ private fun FrostedMenuRow(
 @Composable
 private fun SongSort.localizedLabel(): String = when (this) {
     SongSort.DEFAULT -> stringResource(R.string.sort_default)
+    SongSort.TRACK_NUMBER -> stringResource(R.string.sort_track_number)
     SongSort.TITLE_ASC -> stringResource(R.string.sort_title_ascending)
     SongSort.TITLE_DESC -> stringResource(R.string.sort_title_descending)
     SongSort.DATE_ADDED_ASC -> stringResource(R.string.sort_date_added_oldest)
@@ -3260,3 +3486,45 @@ private object PlayerSheetShape : Shape {
 
 private const val TAB_LIBRARY = 0
 private const val TAB_SEARCH = 3
+private const val FAR_LIST_THRESHOLD = 30
+private const val SCROLL_TO_TOP_DURATION_MS = 280
+
+private suspend fun LazyListState.scrollToTopEased() {
+    val firstIndex = this.firstVisibleItemIndex
+    val scrollOffset = this.firstVisibleItemScrollOffset
+    if (firstIndex == 0 && scrollOffset == 0) return
+
+    val visibleItems = this.layoutInfo.visibleItemsInfo
+    if (visibleItems.isEmpty()) return
+
+    val avgHeight: Float = visibleItems.sumOf { it.size }.toFloat() / visibleItems.size
+    val estimatedDistance: Float = avgHeight * firstIndex + scrollOffset
+
+    if (firstIndex > FAR_LIST_THRESHOLD) {
+        val targetIndex = firstIndex - FAR_LIST_THRESHOLD.coerceAtMost(firstIndex)
+        this.scrollToItem(targetIndex)
+        kotlinx.coroutines.delay(16L)
+        val remainingOffset: Float = this.firstVisibleItemScrollOffset.toFloat() +
+            (visibleItems.getOrNull(0)?.size?.toFloat() ?: 0f)
+        if (remainingOffset > 0f) {
+            this.animateScrollBy(
+                value = -remainingOffset,
+                animationSpec = androidx.compose.animation.core.tween(
+                    SCROLL_TO_TOP_DURATION_MS,
+                    easing = FastOutSlowInEasing,
+                ),
+            )
+        }
+    } else if (estimatedDistance > 0f) {
+        this.animateScrollBy(
+            value = -estimatedDistance,
+            animationSpec = androidx.compose.animation.core.tween(
+                SCROLL_TO_TOP_DURATION_MS,
+                easing = FastOutSlowInEasing,
+            ),
+        )
+    }
+    if (this.firstVisibleItemIndex != 0 || this.firstVisibleItemScrollOffset != 0) {
+        this.animateScrollToItem(0)
+    }
+}

@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 Juni Project
+ * Copyright (C) 2026 BitChord Project
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -7,8 +7,6 @@
  *
  *      http://www.apache.org/licenses/LICENSE-2.0
  */
-
-@file:Suppress("DEPRECATION") // Preserve Bluetooth codec discovery across Android releases and older devices.
 
 package com.nejuni.juni.playback.audio.bluetooth
 

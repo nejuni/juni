@@ -181,6 +181,18 @@ object QueueShuffle {
     }
 
     /**
+     * [enableForNextQueue]'s counterpart, for the Play button beside it: an
+     * album or playlist played from the top plays in its own order, whatever
+     * shuffle was left on from the last queue (#1148).
+     */
+    fun disableForNextQueue() {
+        original = emptyList()
+        clearCanonicalContext()
+        _enabled.value = false
+        AppSettings.setShuffleEnabled(false)
+    }
+
+    /**
      * The order a queue should go in when it is started while shuffle is on:
      * the track the user picked leads, the rest follow at random. The order it
      * arrived in is remembered, so turning shuffle off restores it.
@@ -260,6 +272,21 @@ object QueueShuffle {
             AppSettings.setShuffleEnabled(true)
         }
     }
+
+    /**
+     * Randomises one queue section but never returns its unchanged order when
+     * at least two tracks can move.
+     */
+    internal fun avoidIdentityShuffleMediaItems(
+        original: List<MediaItem>,
+        shuffled: List<MediaItem>,
+    ): List<MediaItem> {
+        if (original.size <= 1 || shuffled != original) return shuffled
+        return shuffled.drop(1) + shuffled.first()
+    }
+
+    private fun shuffledSection(indices: List<Int>): List<Int> =
+        avoidIdentityShuffle(indices, indices.shuffled())
 
     internal fun avoidIdentityShuffle(original: List<Int>, shuffled: List<Int>): List<Int> {
         if (original.size <= 1 || shuffled != original) return shuffled
@@ -529,7 +556,7 @@ object QueueShuffle {
 }
 
 /** Repeat-all cycle identity for a bounded CONTEXT materialization. */
-const val EXTRA_CONTEXT_CYCLE_ID = "juni.contextCycleId"
+const val EXTRA_CONTEXT_CYCLE_ID = "bitchord.contextCycleId"
 
 val MediaItem.contextCycleId: Long?
     get() = mediaMetadata.extras

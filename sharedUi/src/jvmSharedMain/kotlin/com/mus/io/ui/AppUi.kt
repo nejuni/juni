@@ -1,5 +1,6 @@
 package com.nejuni.juni.ui
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.nejuni.juni.data.canvas.CanvasArtwork
 import com.nejuni.juni.data.settings.LibrarySort
@@ -21,6 +22,10 @@ interface AppUiHost {
 
     /** How a Library "Show all" grid is ordered. */
     val librarySort: StateFlow<LibrarySort>
+
+    /** Video ids of the tracks already downloaded, for the mark on their rows. */
+    @Composable
+    fun downloadedIds(): Set<String>
 
     /**
      * A release's motion cover, for Home's Top Picks — the same lookup the

@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 Juni Project
+ * Copyright (C) 2026 BitChord Project
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -69,5 +69,13 @@ internal enum class BitPerfectDriver(val label: String, val releasesWhenIdle: Bo
     USB_DIRECT("Direct USB", releasesWhenIdle = true),
     AAUDIO_EXCLUSIVE("AAudio exclusive", releasesWhenIdle = true),
 }
+
+/**
+ * Direct USB and AAudio read back the granted format/rate/sharing mode.
+ * Android's mixer path cannot be queried for the actual mixer thread through
+ * the public SDK, so its bit-perfect status must remain unverified.
+ */
+internal fun driverIsIndependentlyVerified(driver: BitPerfectDriver): Boolean =
+    driver == BitPerfectDriver.USB_DIRECT || driver == BitPerfectDriver.AAUDIO_EXCLUSIVE
 
 internal class BitPerfectTransportException(message: String, cause: Throwable? = null) : Exception(message, cause)

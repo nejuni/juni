@@ -30,6 +30,10 @@ kotlin {
 // Local metadata parsers and analysis use serialization; keep
                 // the version aligned with commonMain instead of overriding it
                 // with a Kotlin 2.3-era runtime.
+                api("io.ktor:ktor-client-core:3.5.2")
+                api("io.ktor:ktor-client-okhttp:3.5.2")
+                api("io.ktor:ktor-client-content-negotiation:3.5.2")
+                api("io.ktor:ktor-serialization-kotlinx-json:3.5.2")
                 api("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
                 api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
             }
@@ -52,4 +56,7 @@ kotlin {
 android {
     namespace = "com.nejuni.juni.shared"
     compileSdk = 36
+    defaultConfig {
+        minSdk = 26
+    }
 }

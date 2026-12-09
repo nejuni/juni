@@ -144,6 +144,44 @@ fun LazyListScope.songListSkeleton(
     }
 }
 
+/** Reserved at the top of Play while Recents loads. */
+fun LazyListScope.recentlyPlayedSkeleton() {
+    item(key = "skeleton:recently-played") {
+        Column(Modifier.padding(bottom = 26.dp)) {
+            RecentsHeaderSkeleton()
+            BoxWithConstraints {
+                val columnWidth = trackColumnWidth(maxWidth)
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    userScrollEnabled = false,
+                ) {
+                    item {
+                        Column(Modifier.width(columnWidth)) {
+                            repeat(4) { index -> CompactSongRowSkeleton(index) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Recents heading placeholder. */
+@Composable
+private fun RecentsHeaderSkeleton() {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = PAGE_GUTTER, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.weight(1f)) {
+            SkeletonLine(fraction = TitleWidths.first() * 0.7f, height = 18.dp)
+        }
+    }
+}
+
 /**
  * The compact carousel of square cards.
  *
@@ -174,6 +212,47 @@ fun ShelfSkeleton(index: Int = 0, cardWidth: Dp = SHELF_CARD_WIDTH, cardCorner: 
             }
         }
     }
+}
+
+/** Home and Explore while the first page of shelves is still loading. */
+fun LazyListScope.feedSkeleton(shelves: Int = 3) {
+    items(shelves, key = { "skeleton:shelf:$it" }) { index ->
+        ShelfSkeleton(index = index)
+    }
+}
+
+/** Appended to the feed while a further page of shelves is on its way. */
+fun LazyListScope.feedMoreSkeleton() {
+    item(key = "skeleton:more") { ShelfSkeleton() }
+}
+
+/**
+ * The Library page's row of Replay cards while the listening history is still
+ * being read — two cards at the real ones' 300dp width, credit-card ratio and
+ * corner, so the row lands in place rather than pushing the shelves down.
+ */
+@Composable
+fun ReplayCardRowSkeleton(modifier: Modifier = Modifier) {
+    LazyRow(
+        modifier = modifier.padding(vertical = 6.dp),
+        contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        userScrollEnabled = false,
+    ) {
+        items(2) {
+            ShimmerBox(
+                modifier = Modifier.width(300.dp).aspectRatio(1.586f),
+                shape = RoundedCornerShape(20.dp),
+            )
+        }
+    }
+}
+
+/** The signed-in library: saved collections, then the run of liked tracks. */
+fun LazyListScope.librarySkeleton() {
+    item(key = "skeleton:library:shelf") { ShelfSkeleton() }
+    item(key = "skeleton:library:header") { SectionHeaderSkeleton(index = 1) }
+    songListSkeleton(count = 7, keyPrefix = "skeleton:library:song")
 }
 
 /** The Play / Shuffle pair, which only appears once there is something to play. */

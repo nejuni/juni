@@ -24,11 +24,11 @@ import com.nejuni.juni.data.settings.AppFont
 val AccentRed = Color(0xFFFA2D48)
 
 private val DarkColors = darkColorScheme(
-    primary = Color.White,
-    onPrimary = Color.Black,
+    primary = Color(0xFF0A84FF),
+    onPrimary = Color.White,
     background = Color.Black,
     onBackground = Color.White,
-    surface = Color(0xFF0D0D0F),
+    surface = Color(0xFF0D0D10),
     onSurface = Color.White,
     surfaceVariant = Color(0xFF1C1C1E),
     onSurfaceVariant = Color(0xFF8E8E93),
@@ -36,15 +36,15 @@ private val DarkColors = darkColorScheme(
 )
 
 private val LightColors = lightColorScheme(
-    primary = Color.Black,
+    primary = Color(0xFF007AFF),
     onPrimary = Color.White,
-    background = Color.White,
+    background = Color(0xFFF2F2F7),
     onBackground = Color.Black,
-    surface = Color(0xFFF7F7F9),
+    surface = Color(0xFFFFFFFF),
     onSurface = Color.Black,
-    surfaceVariant = Color(0xFFF2F2F7),
+    surfaceVariant = Color(0xFFFFFFFF),
     onSurfaceVariant = Color(0xFF6E6E73),
-    outline = Color(0xFFE5E5EA),
+    outline = Color(0xFFD1D1D6),
 )
 
 /**

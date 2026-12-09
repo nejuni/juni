@@ -40,7 +40,7 @@ data class JumpOrderPlan(
  *
  * Shared because the phone and the desktop used to run two queues that only
  * looked alike: the desktop gave "Add to queue" no tier at all, so a track
- * queued by hand landed in the album's section and
+ * queued by hand landed in the album's section, was invisible to a party, and
  * a jump or a clear treated it like any other row. Android's `QueueCoordinator`
  * applies these to an ExoPlayer; the desktop applies them to its own list. Same
  * input, same queue.
@@ -115,6 +115,24 @@ object QueueTimeline {
     ): List<Song> =
         listOf(tappedSong.from(source).asQueueEntry(QueueTier.CONTEXT)) +
             upcomingUserQueue(currentTimeline, currentIndex)
+
+    /**
+     * Constructs a single-song playback timeline for Listen Together mode:
+     *
+     * Invariant: [Tapped Track (CONTEXT)] + [Upcoming manual party tracks (USER_QUEUE)].
+     * Preceding and following context tracks from the album/playlist are excluded from the shared
+     * queue, and the previous track's AutoPlay suggestions are dropped. [upcomingPartySongs] is the
+     * party's own queue after its current track, in order.
+     */
+    fun buildPartyPlaybackQueue(
+        tappedSong: Song,
+        source: QueueSource,
+        upcomingPartySongs: List<Song>,
+    ): List<Song> =
+        listOf(tappedSong.from(source).asQueueEntry(QueueTier.CONTEXT)) +
+            upcomingPartySongs
+                .filterNot { it.fromAutoplay }
+                .map { it.asQueueEntry(QueueTier.USER_QUEUE) }
 
     /**
      * Finds the insertion index for user-queued tracks.
@@ -238,6 +256,20 @@ object QueueTimeline {
         }
     }
 
+    /** Indices of the upcoming USER_QUEUE rows — what "Clear" removes. Context and AutoPlay stay. */
+    fun upcomingUserQueueIndices(tiers: List<QueueTier>, currentIndex: Int): List<Int> =
+        ((currentIndex + 1).coerceAtLeast(0) until tiers.size).filter { tiers[it] == QueueTier.USER_QUEUE }
+
+    /**
+     * Indices of played USER_QUEUE rows to prune once playback has moved into CONTEXT, so repeat-all
+     * only cycles the context. Empty while a hand-queued track (or AutoPlay) is the one playing.
+     */
+    fun playedUserQueueIndices(tiers: List<QueueTier>, currentIndex: Int): List<Int> {
+        if (currentIndex !in tiers.indices || currentIndex == 0) return emptyList()
+        if (tiers[currentIndex] != QueueTier.CONTEXT) return emptyList()
+        return (0 until currentIndex).filter { tiers[it] == QueueTier.USER_QUEUE }
+    }
+
     /**
      * The order a queue goes in when it is started while shuffle is on: the picked track leads, the
      * listener's own queue stays pinned in order behind it, and the context and AutoPlay sections are
@@ -252,6 +284,27 @@ object QueueTimeline {
             rest.filter { it.queueTier == QueueTier.CONTEXT }.shuffled() +
             rest.filter { it.queueTier == QueueTier.AUTOPLAY }.shuffled()
     }
+
+    /**
+     * Shuffle applied to what is still to come: USER_QUEUE is never shuffled, CONTEXT and AUTOPLAY
+     * are shuffled within their own sections. Returned as a permutation of indices into [upcoming].
+     */
+    fun shuffledUpcomingOrder(upcoming: List<QueueTier>): List<Int> {
+        val user = upcoming.indices.filter { upcoming[it] == QueueTier.USER_QUEUE }
+        val context = upcoming.indices.filter { upcoming[it] == QueueTier.CONTEXT }
+        val autoplay = upcoming.indices.filter { upcoming[it] == QueueTier.AUTOPLAY }
+        return user + avoidIdentityShuffle(context, context.shuffled()) +
+            avoidIdentityShuffle(autoplay, autoplay.shuffled())
+    }
+
+    /**
+     * A permutation that puts restored upcoming rows back in their sections — user queue, then
+     * context, then AutoPlay — keeping the order [restored] gave them within each.
+     */
+    fun sectionedOrder(restored: List<Int>, upcoming: List<QueueTier>): List<Int> =
+        restored.filter { upcoming[it] == QueueTier.USER_QUEUE } +
+            restored.filter { upcoming[it] == QueueTier.CONTEXT } +
+            restored.filter { upcoming[it] == QueueTier.AUTOPLAY }
 
     /**
      * Never returns a section's unchanged order when at least two tracks can move: an identity
