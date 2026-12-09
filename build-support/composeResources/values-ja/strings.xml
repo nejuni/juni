@@ -21,7 +21,6 @@
     <string name="cast_connecting">Connecting…</string>
     <string name="cast_row_subtitle">Chromecast and Google Cast speakers</string>
     <string name="channel_count">%1$dch</string>
-    <string name="choose_lyrics_provider">歌詞の提供元を選択</string>
     <string name="clear">消去</string>
     <string name="close_lyrics">歌詞を閉じる</string>
     <string name="data_saver">Data-Saver</string>
@@ -49,7 +48,6 @@
     <string name="lossless">ロスレス</string>
     <string name="lyrics_already_in_language">この歌詞はすでに%1$sです</string>
     <string name="lyrics_already_romanized">この歌詞はすでにラテン文字です</string>
-    <string name="lyrics_by">歌詞提供：%1$s</string>
     <string-array name="lyrics_intro_lines">
         <item>ビートが着地中</item>
         <item>曲がスタート</item>
@@ -82,14 +80,8 @@
     <string name="lyrics_offset">Lyrics offset</string>
     <string name="lyrics_offset_description">Positive values show lyrics later</string>
     <string name="lyrics_offset_reset">Reset</string>
-    <string name="lyrics_provider_current">現在の提供元</string>
-    <string name="lyrics_provider_fetching">歌詞を取得中…</string>
-    <string name="lyrics_provider_found">歌詞が見つかりました · タップして使用</string>
-    <string name="lyrics_provider_not_fetched">タップして取得</string>
-    <string name="lyrics_provider_not_found">歌詞が見つかりません</string>
     <string name="lyrics_romanization_unavailable">この歌詞はローマ字化できません</string>
     <string name="lyrics_romanized">ローマ字読み</string>
-    <string name="lyrics_saved_with_download">このダウンロードに歌詞を保存済み</string>
     <string name="lyrics_share_pick_limit">カードがいっぱいです</string>
     <string name="lyrics_translated_to">%1$sに翻訳済み</string>
     <string name="lyrics_translation_unavailable">現在、翻訳を利用できません</string>
@@ -204,7 +196,6 @@
     <string name="queue_select">選択</string>
     <string name="queue_close_selection">選択モードを終了</string>
     <string name="queue_add_to_playlist">プレイリスト</string>
-    <string name="queue_download">ダウンロード</string>
     <string name="queue_selection_remove">削除</string>
     <string name="queue_add_all_to_playlist">すべてプレイリストに追加</string>
     <string name="mixes_yours">あなたのミックス</string>

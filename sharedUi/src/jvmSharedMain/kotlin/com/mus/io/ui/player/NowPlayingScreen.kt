@@ -157,7 +157,6 @@ import com.nejuni.juni.ui.theme.StatusBarIcons
 import com.nejuni.juni.ui.theme.stableStatusBarInsets
 import com.nejuni.juni.ui.theme.rememberArtworkTopBandLuminance
 import com.nejuni.juni.ui.theme.topBandScrimAlpha
-import com.nejuni.juni.ui.LyricsProviderState
 import com.nejuni.juni.ui.haptics.Haptic
 import com.nejuni.juni.ui.haptics.rememberHaptics
 import com.nejuni.juni.ui.icons.JuniIcons
@@ -165,7 +164,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nejuni.juni.data.canvas.CanvasArtwork
 import com.nejuni.juni.data.canvas.CanvasSource
 import com.nejuni.juni.data.lyrics.LyricLine
-import com.nejuni.juni.data.lyrics.LyricsSource
 import com.nejuni.juni.data.settings.LastPlayerScreen
 import com.nejuni.juni.data.settings.PlayerTheme
 import com.nejuni.juni.data.model.LikeStatus
@@ -948,9 +946,6 @@ fun NowPlayingScreen(
      */
     onListenTogether: () -> Unit,
     lyrics: List<LyricLine>?,
-    lyricsSource: LyricsSource?,
-    lyricsProviderStates: Map<LyricsSource, LyricsProviderState>,
-    onSelectLyricsProvider: (LyricsSource) -> Unit,
     lyricsUnavailable: Boolean,
     lyricsOffsetOpen: Boolean,
     onDismissLyricsOffset: () -> Unit,
@@ -1010,7 +1005,6 @@ fun NowPlayingScreen(
     var showCast by remember { mutableStateOf(false) }
     var showAudioOutput by remember { mutableStateOf(false) }
     var showVideoQuality by remember { mutableStateOf(false) }
-    var showLyricsProviders by remember { mutableStateOf(false) }
     // Gated on the Bluetooth permission the first time — see [rememberOutputPicker].
     val openAudioOutput = rememberOutputPicker { showAudioOutput = true }
     // Listening in a party whose host has taken the controls: the transport
@@ -1275,7 +1269,6 @@ fun NowPlayingScreen(
     val lyricsTranslation = rememberLyricsTranslation(
         trackId = song.videoId,
         lyrics = lyrics,
-        lyricsSource = lyricsSource,
         lyricsUnavailable = lyricsUnavailable,
         loadingText = lyricsLoadingText,
         haptics = haptics,
@@ -1301,7 +1294,7 @@ fun NowPlayingScreen(
     val overlayOpen = remember {
         derivedStateOf {
             currentMenuOpen() || showAudioPipeline || showCast || showAudioOutput || showVideoQuality ||
-                showLyricsProviders || showListenTogetherMembers || lyricsShare != null || currentLyricsOffsetOpen
+                showListenTogetherMembers || lyricsShare != null || currentLyricsOffsetOpen
         }
     }
     val lyricsShareEnabled = lyricsShareAvailable
@@ -1386,8 +1379,6 @@ fun NowPlayingScreen(
     PlayerBackHandler(enabled = showAudioOutput) { showAudioOutput = false }
 
     PlayerBackHandler(enabled = showVideoQuality) { showVideoQuality = false }
-
-    PlayerBackHandler(enabled = showLyricsProviders) { showLyricsProviders = false }
 
     PlayerBackHandler(enabled = showListenTogetherMembers) { showListenTogetherMembers = false }
 
@@ -1942,15 +1933,6 @@ fun NowPlayingScreen(
                 onDismiss = { showAudioOutput = false },
                 onOpenPipeline = { showAudioPipeline = true },
                 onOpenCast = { showCast = true },
-            )
-        }
-        if (showLyricsProviders) {
-            LyricsProviderSheet(
-                hazeState = playerHaze,
-                currentSource = lyricsSource,
-                states = lyricsProviderStates,
-                onSelect = onSelectLyricsProvider,
-                onDismiss = { showLyricsProviders = false },
             )
         }
         if (showAudioPipeline) {
@@ -2617,7 +2599,6 @@ fun NowPlayingScreen(
                                 lyricsLoadingText
                             },
                             status = lyricsTranslation.status,
-                            onStatusClick = { showLyricsProviders = true },
                             picking = lyricPicker.picking,
                             pickBar = {
                                 LyricsPickBar(
@@ -2993,7 +2974,7 @@ fun NowPlayingScreen(
                 // A subview replaces that hero with the blurred artwork backdrop, so it gets
                 // only a modest floor rather than an opaque status-bar surface.
                 val playerSubviewOpen = lyricsOpen || queueOpen || lyricsOffsetOpen ||
-                    showAudioPipeline || showCast || showAudioOutput || showVideoQuality || showLyricsProviders ||
+                    showAudioPipeline || showCast || showAudioOutput || showVideoQuality ||
                     lyricsShare != null
                 val topGradientAlpha = if (playerSubviewOpen) {
                     maxOf(artworkStatusScrimAlpha, SUBVIEW_STATUS_SCRIM_MIN_ALPHA)
@@ -4603,7 +4584,6 @@ fun NowPlayingScreen(
                     if (lyricsOpen) {
                         LyricsStatusWithChange(
                             status = lyricsTranslation.status,
-                            onStatusClick = { showLyricsProviders = true },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .offset(y = 6.dp)

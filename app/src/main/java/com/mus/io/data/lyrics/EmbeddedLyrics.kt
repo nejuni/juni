@@ -80,8 +80,8 @@ object EmbeddedLyrics {
                 .onFailure { Log.d(TAG, "no embedded lyrics in $uriString: ${it.message}") }
                 .getOrNull()
                 ?: return@withContext null
-            // The same last pass the network sources get, so a downloaded track
-            // and a streamed one draw their backing vocals the same way.
+            // The same local formatting pass used by the lyric renderer, so embedded
+            // backing vocals are drawn consistently.
             parseEmbeddedText(raw)
         }
 

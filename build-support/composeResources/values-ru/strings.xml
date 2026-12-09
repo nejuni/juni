@@ -21,7 +21,6 @@
     <string name="cast_connecting">Connecting…</string>
     <string name="cast_row_subtitle">Chromecast and Google Cast speakers</string>
     <string name="channel_count">%1$d кан.</string>
-    <string name="choose_lyrics_provider">Выбрать источник текстов</string>
     <string name="clear">Очистить</string>
     <string name="close_lyrics">Закрыть текст песни</string>
     <string name="data_saver">Data-Saver</string>
@@ -49,7 +48,6 @@
     <string name="lossless">Без потерь</string>
     <string name="lyrics_already_in_language">Текст уже на языке %1$s</string>
     <string name="lyrics_already_romanized">Этот текст уже написан латиницей</string>
-    <string name="lyrics_by">Текст песни: %1$s</string>
     <string-array name="lyrics_intro_lines">
         <item>Бит набирает обороты</item>
         <item>Песня начинается</item>
@@ -82,14 +80,8 @@
     <string name="lyrics_offset">Lyrics offset</string>
     <string name="lyrics_offset_description">Positive values show lyrics later</string>
     <string name="lyrics_offset_reset">Reset</string>
-    <string name="lyrics_provider_current">Текущий источник</string>
-    <string name="lyrics_provider_fetching">Загрузка текста…</string>
-    <string name="lyrics_provider_found">Текст найден · Нажмите, чтобы использовать</string>
-    <string name="lyrics_provider_not_fetched">Нажмите, чтобы загрузить</string>
-    <string name="lyrics_provider_not_found">Текст не найден</string>
     <string name="lyrics_romanization_unavailable">Транслитерация недоступна для этого текста</string>
     <string name="lyrics_romanized">Произношение латиницей</string>
-    <string name="lyrics_saved_with_download">Текст сохранён вместе с этой загрузкой</string>
     <string name="lyrics_share_pick_limit">Карточка заполнена</string>
     <string name="lyrics_translated_to">Переведено на %1$s</string>
     <string name="lyrics_translation_unavailable">Перевод сейчас недоступен</string>
@@ -204,7 +196,6 @@
     <string name="queue_select">Выбрать</string>
     <string name="queue_close_selection">Выйти из режима выбора</string>
     <string name="queue_add_to_playlist">Плейлист</string>
-    <string name="queue_download">Загрузить</string>
     <string name="queue_selection_remove">Удалить</string>
     <string name="queue_add_all_to_playlist">Добавить все в плейлист</string>
     <string name="mixes_yours">Ваши миксы</string>

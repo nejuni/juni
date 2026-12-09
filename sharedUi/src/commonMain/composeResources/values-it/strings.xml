@@ -21,7 +21,6 @@
     <string name="cast_connecting">Connecting…</string>
     <string name="cast_row_subtitle">Chromecast and Google Cast speakers</string>
     <string name="channel_count">%1$d canali</string>
-    <string name="choose_lyrics_provider">Scegli la fonte dei testi</string>
     <string name="clear">Cancella</string>
     <string name="close_lyrics">Chiudi testi</string>
     <string name="data_saver">Data-Saver</string>
@@ -49,7 +48,6 @@
     <string name="lossless">Lossless</string>
     <string name="lyrics_already_in_language">Questo testo è già in %1$s</string>
     <string name="lyrics_already_romanized">Questo testo usa già caratteri latini</string>
-    <string name="lyrics_by">Testi di %1$s</string>
     <string-array name="lyrics_intro_lines">
         <item>Il ritmo sta arrivando</item>
         <item>Il brano sta iniziando</item>
@@ -82,14 +80,8 @@
     <string name="lyrics_offset">Lyrics offset</string>
     <string name="lyrics_offset_description">Positive values show lyrics later</string>
     <string name="lyrics_offset_reset">Reset</string>
-    <string name="lyrics_provider_current">Fonte attuale</string>
-    <string name="lyrics_provider_fetching">Recupero del testo…</string>
-    <string name="lyrics_provider_found">Testo trovato · Tocca per usarlo</string>
-    <string name="lyrics_provider_not_fetched">Tocca per recuperare</string>
-    <string name="lyrics_provider_not_found">Testo non trovato</string>
     <string name="lyrics_romanization_unavailable">La traslitterazione non è disponibile per questo testo</string>
     <string name="lyrics_romanized">Pronuncia traslitterata</string>
-    <string name="lyrics_saved_with_download">Testi salvati con questo download</string>
     <string name="lyrics_share_pick_limit">La scheda è piena</string>
     <string name="lyrics_translated_to">Tradotto in %1$s</string>
     <string name="lyrics_translation_unavailable">La traduzione non è disponibile al momento</string>
@@ -204,7 +196,6 @@
     <string name="queue_select">Seleziona</string>
     <string name="queue_close_selection">Chiudi selezione</string>
     <string name="queue_add_to_playlist">Playlist</string>
-    <string name="queue_download">Download</string>
     <string name="queue_selection_remove">Rimuovi</string>
     <string name="queue_add_all_to_playlist">Aggiungi tutto alla playlist</string>
     <string name="mixes_yours">I tuoi mix</string>

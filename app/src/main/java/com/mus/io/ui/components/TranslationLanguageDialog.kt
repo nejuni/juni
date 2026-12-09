@@ -266,7 +266,7 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
     }
 }
 
-/** Label over detail, checkmark on the right — a source row from [LyricsSourcesDialog], without the handle. */
+/** Label over detail, checkmark on the right — a language row without the handle. */
 @Composable
 private fun LanguageChoiceRow(
     label: String,

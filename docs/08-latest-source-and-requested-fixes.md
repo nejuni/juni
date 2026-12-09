@@ -16,3 +16,12 @@ The starting point for this update is the user-provided `juni-modified-updated.z
 The Android build verifies Kotlin/resources and packages variants; it cannot verify that a particular device's media provider indexed a file or that an Android vendor exposes its `MediaStore` row. If Local Music stays empty after this fix, check Android's audio permission, the actual MediaStore visibility of a test track, and whether “Filter non-music audio” excludes its extension/path. For files only visible through a virtual document provider, a true recursive SAF implementation would be a separate feature.
 
 When editing these areas, update this page, the matching architecture/build/privacy guides, and `CODEBASE_GUIDE.md` together. Source ZIPs delivered to the user must omit `.cxx` directories.
+
+
+## December 9 follow-up: playback tile, lyrics, and share branding
+
+- Quick Settings playback binds to the media session, then waits up to five seconds for the asynchronous persisted queue restore before sending Play/Pause. The broadcast remains alive while the service begins playback.
+- The multi-select queue toolbar keeps Add to playlist and Remove; Download is removed because the queue contains local library songs. Other download functionality is unaffected.
+- Lyrics now use the embedded audio-file lyrics path only. The provider chooser, provider-state enum, provider-source model, empty host plumbing, and provider/source strings have been removed. The “Lyrics saved with this download” caption is no longer shown for embedded lyrics. Translation and romanization controls remain separate features.
+- Lyrics share/video output uses the Juni wordmark and existing Juni wave logo. Exported videos are named `juni-lyrics-…mp4` and saved to `Movies/Juni`.
+- Rebuild the Android app after changing provider resource keys or the playback receiver; a source ZIP shared with the user must exclude `.cxx`.

@@ -8,7 +8,6 @@ import androidx.compose.ui.unit.IntSize
 import com.nejuni.juni.data.canvas.CanvasArtwork
 import com.nejuni.juni.data.listentogether.PartyMember
 import com.nejuni.juni.data.lyrics.LyricLine
-import com.nejuni.juni.data.lyrics.LyricsSource
 import com.nejuni.juni.data.model.Song
 import com.nejuni.juni.data.settings.AudioQuality
 import com.nejuni.juni.data.settings.LastPlayerScreen
@@ -279,7 +278,6 @@ interface PlayerSettingsSource {
     val playerTheme: StateFlow<PlayerTheme>
     val lyricsBlur: StateFlow<Boolean>
     val lyricsOffsetMs: StateFlow<Int>
-    val lyricsSourceOrder: StateFlow<List<LyricsSource>>
     val meteredConnection: StateFlow<Boolean?>
     /** A temporary cap over both ceilings, null when none applies — the watch's, on the phone. */
     val streamCeilingOverride: StateFlow<AudioQuality?>

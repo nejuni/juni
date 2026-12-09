@@ -21,7 +21,6 @@
     <string name="cast_connecting">Connecting…</string>
     <string name="cast_row_subtitle">Chromecast and Google Cast speakers</string>
     <string name="channel_count">%1$d 声道</string>
-    <string name="choose_lyrics_provider">选择歌词来源</string>
     <string name="clear">清除</string>
     <string name="close_lyrics">关闭歌词</string>
     <string name="data_saver">Data-Saver</string>
@@ -49,7 +48,6 @@
     <string name="lossless">无损</string>
     <string name="lyrics_already_in_language">歌词已经是%1$s</string>
     <string name="lyrics_already_romanized">这些歌词已经是拉丁字母</string>
-    <string name="lyrics_by">歌词来自 %1$s</string>
     <string-array name="lyrics_intro_lines">
         <item>节奏落地啦</item>
         <item>歌曲开始啦</item>
@@ -82,14 +80,8 @@
     <string name="lyrics_offset">Lyrics offset</string>
     <string name="lyrics_offset_description">Positive values show lyrics later</string>
     <string name="lyrics_offset_reset">Reset</string>
-    <string name="lyrics_provider_current">当前来源</string>
-    <string name="lyrics_provider_fetching">正在获取歌词…</string>
-    <string name="lyrics_provider_found">已找到歌词 · 点按以使用</string>
-    <string name="lyrics_provider_not_fetched">点按以获取</string>
-    <string name="lyrics_provider_not_found">未找到歌词</string>
     <string name="lyrics_romanization_unavailable">这些歌词无法转换为罗马音</string>
     <string name="lyrics_romanized">罗马音发音</string>
-    <string name="lyrics_saved_with_download">歌词已随此次下载保存</string>
     <string name="lyrics_share_pick_limit">卡片已满</string>
     <string name="lyrics_translated_to">已翻译为%1$s</string>
     <string name="lyrics_translation_unavailable">翻译目前不可用</string>
@@ -204,7 +196,6 @@
     <string name="queue_select">选择</string>
     <string name="queue_close_selection">关闭选择模式</string>
     <string name="queue_add_to_playlist">播放列表</string>
-    <string name="queue_download">下载</string>
     <string name="queue_selection_remove">移除</string>
     <string name="queue_add_all_to_playlist">全部添加到播放列表</string>
     <string name="mixes_yours">你的混音</string>

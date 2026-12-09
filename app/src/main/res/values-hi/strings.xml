@@ -119,7 +119,6 @@
     <string name="full_screen_cover_art">फ़ुल-स्क्रीन कवर आर्ट</string>
     <string name="synced_lyrics">सिंक किए गए लिरिक्स</string>
     <string name="synced_lyrics_subtitle">गाए जाने के साथ प्लेयर पर शब्दों को हाइलाइट करता है</string>
-    <string name="lyrics_sources">लिरिक्स के स्रोत</string>
     <string name="clear_image_cache">इमेज कैश साफ़ करें</string>
     <string name="clear_image_cache_subtitle">एल्बम आर्ट द्वारा इस्तेमाल की गई जगह खाली करता है</string>
     <string name="play_next_on_swipe">स्वाइप करने पर आगे चलाएं</string>
@@ -190,7 +189,6 @@
     </plurals>
     <string name="like">पसंद</string>
     <string name="listening_history">सुनने का इतिहास</string>
-    <string name="lyrics_sources_order">स्रोत इसी क्रम में आज़माए जाते हैं। क्रम बदलने के लिए खींचें। जब तक सिलेबल लिरिक्स को प्राथमिकता न दी जाए, लिरिक्स वाला पहला स्रोत इस्तेमाल होता है।</string>
     <string name="no_playlists_yet">अभी तक कोई प्लेलिस्ट नहीं है। एक बनाने के लिए ऊपर दी गई पंक्ति का इस्तेमाल करें।</string>
     <string name="no_tracks_here">यहां कोई ट्रैक नहीं है</string>
     <string name="one_hour">1 घंटा</string>
@@ -324,7 +322,6 @@
     <string name="rename">नाम बदलें</string>
     <string name="delete_playlist">प्लेलिस्ट मिटाएं</string>
     <string name="delete_playlist_confirmation">“%1$s” मिटाएं? पुष्टि के लिए फिर से टैप करें।</string>
-    <string name="no_lyrics_sources_enabled">कोई नहीं। लिरिक्स नहीं लिए जाएंगे।</string>
     <string name="swipe_plays_next">किसी गाने को स्वाइप करने पर वह आगे चलता है</string>
     <string name="swipe_adds_to_queue">बंद होने पर, स्वाइप करने से गाना कतार के आखिर में जुड़ जाता है</string>
     <string name="import_backup_warning">इससे इस डिवाइस की सेटिंग्स और सुनने का इतिहास फ़ाइल की सामग्री से बदल जाता है। अगर मौजूदा डेटा रखना चाहते हैं तो पहले उसे एक्सपोर्ट करें।</string>
@@ -822,7 +819,7 @@
     <string name="lyrics_share_image">इमेज</string>
     <string name="lyrics_share_saving">सेव हो रहा है…</string>
     <string name="lyrics_share_gradient">ग्रेडिएंट</string>
-    <string name="lyrics_share_show_logo">BitChord लोगो दिखाएँ</string>
+    <string name="lyrics_share_show_logo">Show Juni logo</string>
     <string name="member_since">सदस्य बने</string>
     <string name="pinned">पिन किया गया</string>
     <string name="replay_minutes_value">%1$s</string>

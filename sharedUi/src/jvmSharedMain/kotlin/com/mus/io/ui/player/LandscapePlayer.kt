@@ -548,8 +548,7 @@ internal fun LandscapeLyricsPane(
     hasLyrics: Boolean,
     /** Shown in place of the sheet while there are no lines to draw. */
     placeholder: String,
-    status: String,
-    onStatusClick: () -> Unit,
+    status: String?,
     /** Whether lines are being picked, which is what the bar stands in for. */
     picking: Boolean = false,
     /** The pick bar itself, drawn in place of the row below. */
@@ -605,7 +604,6 @@ internal fun LandscapeLyricsPane(
             ) {
                 LyricsStatusWithChange(
                     status = status,
-                    onStatusClick = onStatusClick,
                 )
             }
             Box(Modifier.size(34.dp)) { if (hasLyrics) translationToggle() }

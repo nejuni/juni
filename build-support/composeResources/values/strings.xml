@@ -25,7 +25,6 @@
     <string name="watch_output">Watch</string>
     <string name="watch_output_subtitle">Play on your watch’s speaker or headphones</string>
     <string name="channel_count">%1$d ch</string>
-    <string name="choose_lyrics_provider">Choose lyrics provider</string>
     <string name="clear">Clear</string>
     <string name="close_lyrics">Close lyrics</string>
     <string name="data_saver">Data-Saver</string>
@@ -53,7 +52,6 @@
     <string name="lossless">Lossless</string>
     <string name="lyrics_already_in_language">These lyrics are already in %1$s</string>
     <string name="lyrics_already_romanized">These lyrics already use Latin characters</string>
-    <string name="lyrics_by">Lyrics by %1$s</string>
     <string-array name="lyrics_intro_lines">
         <item>The beat is landing</item>
         <item>The song is starting</item>
@@ -86,14 +84,8 @@
     <string name="lyrics_offset">Lyrics offset</string>
     <string name="lyrics_offset_description">Positive values show lyrics later</string>
     <string name="lyrics_offset_reset">Reset</string>
-    <string name="lyrics_provider_current">Current provider</string>
-    <string name="lyrics_provider_fetching">Fetching lyrics…</string>
-    <string name="lyrics_provider_found">Lyrics found · Tap to use</string>
-    <string name="lyrics_provider_not_fetched">Tap to fetch</string>
-    <string name="lyrics_provider_not_found">Lyrics not found</string>
     <string name="lyrics_romanization_unavailable">Romanization is unavailable for these lyrics</string>
     <string name="lyrics_romanized">Romanized pronunciation</string>
-    <string name="lyrics_saved_with_download">Lyrics saved with this download</string>
     <string name="lyrics_share_pick_limit">Card is full</string>
     <string name="lyrics_translated_to">Translated to %1$s</string>
     <string name="lyrics_translation_unavailable">Translation is unavailable right now</string>
@@ -288,7 +280,6 @@
     <string name="queue_select">Select</string>
     <string name="queue_close_selection">Close selection mode</string>
     <string name="queue_add_to_playlist">Playlist</string>
-    <string name="queue_download">Download</string>
     <string name="queue_selection_remove">Remove</string>
     <string name="queue_add_all_to_playlist">Add all to playlist</string>
 </resources>

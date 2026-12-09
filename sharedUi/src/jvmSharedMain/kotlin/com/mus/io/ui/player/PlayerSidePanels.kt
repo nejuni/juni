@@ -4,20 +4,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nejuni.juni.data.lyrics.LyricLine
-import com.nejuni.juni.data.lyrics.LyricsSource
 import com.nejuni.juni.data.model.Song
 import com.nejuni.juni.playback.PlaybackPosition
 import com.nejuni.juni.sharedui.resources.*
-import com.nejuni.juni.ui.LyricsProviderState
 import com.nejuni.juni.ui.haptics.rememberHaptics
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
 import org.jetbrains.compose.resources.stringArrayResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -28,7 +23,7 @@ import org.jetbrains.compose.resources.stringResource
 // translation arrives exactly as they do in there.
 
 /**
- * The lyric sheet with its provider line and its romanization and translation
+ * The lyric sheet with its romanization and translation
  * toggles — the landscape player's lyrics pane, without the player around it.
  *
  * [position] is read only by the panel itself, for the same reason the player
@@ -40,9 +35,6 @@ fun LyricsSidePanel(
     isPlaying: Boolean,
     position: PlaybackPosition,
     lyrics: List<LyricLine>?,
-    lyricsSource: LyricsSource?,
-    lyricsProviderStates: Map<LyricsSource, LyricsProviderState>,
-    onSelectLyricsProvider: (LyricsSource) -> Unit,
     lyricsUnavailable: Boolean,
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
@@ -60,17 +52,13 @@ fun LyricsSidePanel(
     val lyricsTranslation = rememberLyricsTranslation(
         trackId = song.videoId,
         lyrics = lyrics,
-        lyricsSource = lyricsSource,
         lyricsUnavailable = lyricsUnavailable,
         loadingText = lyricsLoadingText,
         haptics = haptics,
     )
-    // The provider drawer frosts this column, not the page beside it.
-    val haze = remember { HazeState() }
-    var showLyricsProviders by remember { mutableStateOf(false) }
 
     Box(modifier) {
-        Box(Modifier.fillMaxSize().hazeSource(haze)) {
+        Box(Modifier.fillMaxSize()) {
             LandscapeLyricsPane(
                 hasLyrics = lyricsTranslation.displayedLyrics.isNotEmpty(),
                 placeholder = if (lyricsUnavailable) {
@@ -79,7 +67,6 @@ fun LyricsSidePanel(
                     lyricsLoadingText
                 },
                 status = lyricsTranslation.status,
-                onStatusClick = { showLyricsProviders = true },
                 romanizationToggle = {
                     RomanizationToggleButton(
                         state = lyricsTranslation.romanizationState,
@@ -122,15 +109,6 @@ fun LyricsSidePanel(
                     )
                 }
             }
-        }
-        if (showLyricsProviders) {
-            LyricsProviderSheet(
-                hazeState = haze,
-                currentSource = lyricsSource,
-                states = lyricsProviderStates,
-                onSelect = onSelectLyricsProvider,
-                onDismiss = { showLyricsProviders = false },
-            )
         }
     }
 }

@@ -190,7 +190,6 @@
     <string name="player_theme_legacy_subtitle">v1.5 버전의 플레이어 뒤에서 떠다니던 색상 거품을 다시 표시합니다</string>
     <string name="synced_lyrics">싱크 가사</string>
     <string name="synced_lyrics_subtitle">지금 불리는 가사를 밝게 표시합니다</string>
-    <string name="lyrics_sources">가사 소스</string>
     <string name="clear_image_cache">이미지 캐시 지우기</string>
     <string name="clear_image_cache_subtitle">앨범 아트워크가 차지한 공간을 확보합니다</string>
     <string name="play_next_on_swipe">밀어서 다음에 재생</string>
@@ -306,7 +305,6 @@
     </plurals>
     <string name="like">좋아요</string>
     <string name="listening_history">청취 기록</string>
-    <string name="lyrics_sources_order">이 순서대로 소스에 접근합니다. 드래그하여 순서를 변경하세요. 음절 단위 가사를 우선으로 설정하지 않았다면 가사가 있는 첫 번째 소스를 사용합니다.</string>
     <string name="no_playlists_yet">아직 재생목록이 없습니다. 상단의 행을 이용해 새로 만드세요.</string>
     <string name="no_tracks_here">여기에 음악 없음</string>
     <string name="one_hour">1시간</string>
@@ -446,7 +444,6 @@
     <string name="rename">이름 변경</string>
     <string name="delete_playlist">재생목록 삭제</string>
     <string name="delete_playlist_confirmation">“%1$s” 재생목록을 삭제하시겠습니까? 다시 눌러 삭제하세요.</string>
-    <string name="no_lyrics_sources_enabled">없음. 가사를 가져오지 않습니다.</string>
     <string name="swipe_plays_next">곡을 밀어서 다음에 재생합니다</string>
     <string name="swipe_adds_to_queue">끈 경우 곡을 밀면 대기열의 맨 끝에 추가합니다</string>
     <string name="import_backup_warning">이 기기의 설정과 감상 기록을 파일의 내용으로 교체하게 됩니다. 유지하고 싶다면 먼저 현재 데이터를 내보내세요.</string>
@@ -918,7 +915,7 @@
     <string name="lyrics_share_image">이미지</string>
     <string name="lyrics_share_saving">저장 중…</string>
     <string name="lyrics_share_gradient">그라데이션</string>
-    <string name="lyrics_share_show_logo">BitChord 로고 표시</string>
+    <string name="lyrics_share_show_logo">Show Juni logo</string>
     <string name="member_since">가입일</string>
     <string name="pinned">고정</string>
     <string name="replay_minutes_value">%1$s</string>

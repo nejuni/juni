@@ -119,7 +119,6 @@
     <string name="full_screen_cover_art">Capa em tela cheia</string>
     <string name="synced_lyrics">Letras sincronizadas</string>
     <string name="synced_lyrics_subtitle">Destaca as palavras no player conforme são cantadas</string>
-    <string name="lyrics_sources">Fontes de letras</string>
     <string name="clear_image_cache">Limpar cache de imagens</string>
     <string name="clear_image_cache_subtitle">Libera espaço usado pelas capas de álbum</string>
     <string name="play_next_on_swipe">Tocar a seguir ao deslizar</string>
@@ -178,7 +177,6 @@
     <string name="less">Menos</string>
     <string name="like">Curtir</string>
     <string name="listening_history">Histórico de reprodução</string>
-    <string name="lyrics_sources_order">As fontes são testadas nesta ordem. Arraste para reordená-las. A primeira fonte com letras ganha, a menos que letras por sílaba sejam priorizadas.</string>
     <string name="no_playlists_yet">Nenhuma playlist ainda. Use a linha acima para criar uma.</string>
     <string name="no_tracks_here">Nenhuma faixa aqui</string>
     <string name="one_hour">1 hora</string>
@@ -296,7 +294,6 @@
     <string name="rename">Renomear</string>
     <string name="delete_playlist">Excluir playlist</string>
     <string name="delete_playlist_confirmation">Excluir “%1$s”? Toque novamente para confirmar.</string>
-    <string name="no_lyrics_sources_enabled">Nenhuma. As letras não serão baixadas.</string>
     <string name="swipe_plays_next">Deslizar uma música toca em seguida</string>
     <string name="swipe_adds_to_queue">Quando desativado, deslizar adiciona ao fim da fila</string>
     <string name="import_backup_warning">Isso substituirá os dados deste dispositivo. Exporte seus dados atuais se quiser mantê-los.</string>
@@ -802,7 +799,7 @@
     <string name="lyrics_share_image">Imagem</string>
     <string name="lyrics_share_saving">Salvando…</string>
     <string name="lyrics_share_gradient">Gradiente</string>
-    <string name="lyrics_share_show_logo">Mostrar logo do BitChord</string>
+    <string name="lyrics_share_show_logo">Show Juni logo</string>
     <string name="member_since">Membro desde</string>
     <string name="pinned">Fixado</string>
     <string name="replay_minutes_value">%1$s</string>

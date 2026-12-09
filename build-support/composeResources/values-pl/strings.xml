@@ -21,7 +21,6 @@
     <string name="cast_connecting">Connecting…</string>
     <string name="cast_row_subtitle">Chromecast and Google Cast speakers</string>
     <string name="channel_count">%1$d kan</string>
-    <string name="choose_lyrics_provider">Wybierz źródło tekstów</string>
     <string name="clear">Wyczyść</string>
     <string name="close_lyrics">Zamknij teksty</string>
     <string name="data_saver">Data-Saver</string>
@@ -49,7 +48,6 @@
     <string name="lossless">Lossless</string>
     <string name="lyrics_already_in_language">Ten tekst jest już w języku %1$s</string>
     <string name="lyrics_already_romanized">Ten tekst jest już zapisany alfabetem łacińskim</string>
-    <string name="lyrics_by">Tekst przez %1$s</string>
     <string-array name="lyrics_intro_lines">
         <item>Nadchodzi beat</item>
         <item>Piosenka się zaczyna</item>
@@ -82,14 +80,8 @@
     <string name="lyrics_offset">Lyrics offset</string>
     <string name="lyrics_offset_description">Positive values show lyrics later</string>
     <string name="lyrics_offset_reset">Reset</string>
-    <string name="lyrics_provider_current">Aktualne źródło</string>
-    <string name="lyrics_provider_fetching">Pobieranie tekstu…</string>
-    <string name="lyrics_provider_found">Tekst znaleziony · Dotknij, aby użyć</string>
-    <string name="lyrics_provider_not_fetched">Dotknij, aby pobrać</string>
-    <string name="lyrics_provider_not_found">Nie znaleziono tekstu</string>
     <string name="lyrics_romanization_unavailable">Latynizacja jest niedostępna dla tego tekstu</string>
     <string name="lyrics_romanized">Wymowa w alfabecie łacińskim</string>
-    <string name="lyrics_saved_with_download">Teksty zapisane wraz z tym pobieraniem</string>
     <string name="lyrics_share_pick_limit">Karta jest pełna</string>
     <string name="lyrics_translated_to">Przetłumaczono na %1$s</string>
     <string name="lyrics_translation_unavailable">Tłumaczenie jest teraz niedostępne</string>
@@ -204,7 +196,6 @@
     <string name="queue_select">Zaznacz</string>
     <string name="queue_close_selection">Zamknij zaznaczanie</string>
     <string name="queue_add_to_playlist">Playlista</string>
-    <string name="queue_download">Pobierz</string>
     <string name="queue_selection_remove">Usuń</string>
     <string name="queue_add_all_to_playlist">Dodaj wszystkie do playlisty</string>
     <string name="mixes_yours">Twoje miksy</string>

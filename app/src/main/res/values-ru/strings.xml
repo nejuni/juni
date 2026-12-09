@@ -121,7 +121,6 @@
     <string name="full_screen_cover_art">Обложка на весь экран</string>
     <string name="synced_lyrics">Синхронизированный текст</string>
     <string name="synced_lyrics_subtitle">Подсвечивает слова в плеере по мере исполнения</string>
-    <string name="lyrics_sources">Источники текстов</string>
     <string name="clear_image_cache">Очистить кэш изображений</string>
     <string name="clear_image_cache_subtitle">Освобождает место, занятое обложками альбомов</string>
     <string name="play_next_on_swipe">Играть следующим при свайпе</string>
@@ -195,7 +194,6 @@
     </plurals>
     <string name="like">Нравится</string>
     <string name="listening_history">История прослушивания</string>
-    <string name="lyrics_sources_order">Источники пробуются в этом порядке. Перетащите, чтобы изменить порядок. Побеждает первый источник с текстом, если только не приоритизирован текст по слогам.</string>
     <string name="no_playlists_yet">Пока нет плейлистов. Используйте строку выше, чтобы создать новый.</string>
     <string name="no_tracks_here">Здесь нет треков</string>
     <string name="one_hour">1 час</string>
@@ -335,7 +333,6 @@
     <string name="rename">Переименовать</string>
     <string name="delete_playlist">Удалить плейлист</string>
     <string name="delete_playlist_confirmation">Удалить «%1$s»? Нажмите ещё раз для подтверждения.</string>
-    <string name="no_lyrics_sources_enabled">Ничего. Текст песен не будет загружаться.</string>
     <string name="swipe_plays_next">Свайп песни ставит её следующей</string>
     <string name="swipe_adds_to_queue">Если отключено, свайп добавляет песню в конец очереди</string>
     <string name="import_backup_warning">Это заменит настройки и историю прослушивания на этом устройстве содержимым файла. Сначала экспортируйте текущие данные, если хотите их сохранить.</string>
@@ -854,7 +851,7 @@
     <string name="lyrics_share_image">Изображение</string>
     <string name="lyrics_share_saving">Сохранение…</string>
     <string name="lyrics_share_gradient">Градиент</string>
-    <string name="lyrics_share_show_logo">Показывать логотип BitChord</string>
+    <string name="lyrics_share_show_logo">Show Juni logo</string>
     <string name="member_since">Участник с</string>
     <string name="pinned">Закреплено</string>
     <string name="replay_minutes_value">%1$s</string>

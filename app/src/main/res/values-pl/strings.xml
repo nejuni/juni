@@ -116,7 +116,6 @@
     <string name="full_screen_cover_art">Pełnoekranowa okładka</string>
     <string name="synced_lyrics">Zsynchronizowany tekst</string>
     <string name="synced_lyrics_subtitle">Podświetla słowa na odtwarzaczu w miarę ich śpiewania</string>
-    <string name="lyrics_sources">Źródła tekstów</string>
     <string name="clear_image_cache">Wyczyść pamięć podręczną obrazów</string>
     <string name="clear_image_cache_subtitle">Zwalnia miejsce zajmowane przez okładki albumów</string>
     <string name="play_next_on_swipe">Graj następny po przesunięciu</string>
@@ -175,7 +174,6 @@
     <string name="less">Mniej</string>
     <string name="like">Lubię</string>
     <string name="listening_history">Historia odtwarzania</string>
-    <string name="lyrics_sources_order">Źródła są sprawdzane w tej kolejności. Przeciągnij, aby zmienić ich kolejność. Pierwsze źródło z tekstami wygrywa, chyba że preferowane są teksty zsynchronizowane do sylab.</string>
     <string name="no_playlists_yet">Brak playlist. Użyj rzędu powyżej, by jedną stworzyć.</string>
     <string name="no_tracks_here">Nie ma tu utworów</string>
     <string name="one_hour">1 godzina</string>
@@ -295,7 +293,6 @@
     <string name="rename">Zmień nazwę</string>
     <string name="delete_playlist">Usuń playlistę</string>
     <string name="delete_playlist_confirmation">Usunąć „%1$s”? Stuknij ponownie, by potwierdzić.</string>
-    <string name="no_lyrics_sources_enabled">Brak. Teksty nie zostaną pobrane.</string>
     <string name="swipe_plays_next">Przeciągnięcie utworu doda do odtworzenia na następnym miejscu</string>
     <string name="swipe_adds_to_queue">Jeżeli jest wyłączone, przeciągnięcie powoduje dodanie go na sam koniec kolejki</string>
     <string name="import_backup_warning">To zamieni te dane z danymi na tym urządzeniu. Wyeksportuj istniejące, jeżeli nie chcesz ich stracić.</string>
@@ -821,7 +818,7 @@
     <string name="lyrics_share_image">Obraz</string>
     <string name="lyrics_share_saving">Zapisywanie…</string>
     <string name="lyrics_share_gradient">Gradient</string>
-    <string name="lyrics_share_show_logo">Pokaż logo BitChord</string>
+    <string name="lyrics_share_show_logo">Show Juni logo</string>
     <string name="member_since">Członek od</string>
     <string name="pinned">Przypięte</string>
     <string name="replay_minutes_value">%1$s</string>

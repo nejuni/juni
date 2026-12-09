@@ -1179,9 +1179,8 @@ fun SettingsScreen(
                 )
             }
             val syncedLyricsTitle = stringResource(R.string.synced_lyrics)
-            // Same reasoning as Animated cover art above: the lyrics source and
-            // translation rows are only here while this is on.
-            row(syncedLyricsTitle, "lyrics", "translation", "lrclib", "musixmatch") {
+            // Keep lyric display controls grouped under the synced-lyrics option.
+            row(syncedLyricsTitle, "lyrics", "translation") {
                 SettingsRow(
                     icon = SfIcons.Notes,
                     title = syncedLyricsTitle,

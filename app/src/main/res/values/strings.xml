@@ -200,7 +200,6 @@
     <string name="hide_lyrics_preview">Hide Lyrics Preview</string>
     <string name="hide_lyrics_preview_subtitle">Hides the lyrics line on the main player screen</string>
     <string name="synced_lyrics_subtitle">Lights up the words on the player as they’re sung</string>
-    <string name="lyrics_sources">Lyrics sources</string>
     <string name="clear_image_cache">Clear image cache</string>
     <string name="clear_image_cache_subtitle">Frees space used by album artwork</string>
     <string name="play_next_on_swipe">Play next on swipe</string>
@@ -317,7 +316,6 @@
     </plurals>
     <string name="like">Like</string>
     <string name="listening_history">Listening history</string>
-    <string name="lyrics_sources_order">Sources are tried in this order. Drag to reorder them. The first source with lyrics wins unless syllable lyrics are prioritized.</string>
     <string name="no_playlists_yet">No playlists yet. Use the row above to create one.</string>
     <string name="no_tracks_here">No tracks here</string>
     <string name="one_hour">1 hour</string>
@@ -467,7 +465,6 @@
     <string name="rename">Rename</string>
     <string name="delete_playlist">Delete playlist</string>
     <string name="delete_playlist_confirmation">Delete “%1$s”? Tap again to confirm.</string>
-    <string name="no_lyrics_sources_enabled">None. Lyrics will not be fetched.</string>
     <string name="swipe_plays_next">Swiping a song plays it next</string>
     <string name="swipe_adds_to_queue">When disabled, swiping adds the song to the end of the queue</string>
     <string name="import_backup_warning">This replaces this device’s settings and listening history with the contents of the file. Export the current data first if you want to keep it.</string>
@@ -973,7 +970,7 @@
     <string name="lyrics_share_gradient">Gradient</string>
     <string name="lyrics_share_apple_canvas" translatable="false">Apple</string>
     <string name="lyrics_share_spotify_canvas" translatable="false">Spotify</string>
-    <string name="lyrics_share_show_logo">Show BitChord logo</string>
+    <string name="lyrics_share_show_logo">Show Juni logo</string>
     <string name="member_since">Member since</string>
     <string name="pinned">Pinned</string>
     <string name="replay_minutes_value">%1$s</string>

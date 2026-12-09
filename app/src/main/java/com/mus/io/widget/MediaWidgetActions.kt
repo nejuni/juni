@@ -8,6 +8,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
@@ -54,15 +55,32 @@ class MediaWidgetActions : BroadcastReceiver() {
 
         future.addListener(
             {
-                runCatching { future.get() }.getOrNull()?.let { controller ->
-                    runCatching { controller.execute(action) }
+                val controller = runCatching { future.get() }.getOrNull()
+                if (controller == null) {
+                    release()
+                } else {
+                    val startedAt = SystemClock.elapsedRealtime()
+                    val waitForRestoredQueue = object : Runnable {
+                        override fun run() {
+                            if (done.get()) return
+                            if (controller.mediaItemCount > 0) {
+                                runCatching { controller.execute(action) }
+                                // Keep the binding while a stream resolves and the
+                                // service promotes itself to foreground.
+                                handler.postDelayed(::release, SETTLE_MS)
+                            } else if (SystemClock.elapsedRealtime() - startedAt < QUEUE_WAIT_MS) {
+                                // PlaybackService publishes its session before its
+                                // asynchronous persisted-queue restore completes.
+                                // Wait for that timeline instead of sending Play
+                                // into an empty controller and losing the tap.
+                                handler.postDelayed(this, QUEUE_POLL_MS)
+                            } else {
+                                release()
+                            }
+                        }
+                    }
+                    waitForRestoredQueue.run()
                 }
-                // Not released on the spot. The command has been sent, but the
-                // service still has a stream to resolve before it goes foreground
-                // and can hold itself up; dropping the last binding inside that
-                // window is how a tap on play ends with a service that shut down
-                // instead of one that started playing.
-                handler.postDelayed(::release, SETTLE_MS)
             },
             ContextCompat.getMainExecutor(app),
         )
@@ -143,6 +161,11 @@ class MediaWidgetActions : BroadcastReceiver() {
 
         /** How long the binding is kept after the command, so the service can settle. */
         private const val SETTLE_MS = 2_000L
+
+        /** Give the service time to republish its persisted queue after binding. */
+        private const val QUEUE_WAIT_MS = 5_000L
+
+        private const val QUEUE_POLL_MS = 100L
 
         /** Backstop for a session that never connects. Inside the broadcast window. */
         private const val GIVE_UP_MS = 7_000L

@@ -16,7 +16,6 @@ import androidx.compose.ui.graphics.Shape
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nejuni.juni.data.canvas.CanvasArtwork
 import com.nejuni.juni.data.lyrics.LyricLine
-import com.nejuni.juni.data.lyrics.LyricsSource
 import com.nejuni.juni.data.lyrics.LyricsTranslation
 import com.nejuni.juni.data.model.Song
 import com.nejuni.juni.data.settings.AppSettings
@@ -56,7 +55,6 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
 
     private val falseFlow = MutableStateFlow(false)
     private val trueFlow = MutableStateFlow(true)
-    private val emptyLyricsSources = MutableStateFlow<List<LyricsSource>>(emptyList())
     private val offSmartAnalysis = MutableStateFlow(SmartAnalysis())
     private val nullString = MutableStateFlow<String?>(null)
     private val nullBlend = MutableStateFlow<MixBlend?>(null)
@@ -80,7 +78,6 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override val playerTheme get() = AppSettings.playerTheme
         override val lyricsBlur get() = AppSettings.lyricsBlur
         override val lyricsOffsetMs get() = AppSettings.lyricsOffsetMs
-        override val lyricsSourceOrder get() = emptyLyricsSources
         override val meteredConnection get() = AppSettings.meteredConnection
         override val streamCeilingOverride get() = AppSettings.streamCeilingOverride
         override val preferUsbDac get() = AppSettings.preferUsbDac

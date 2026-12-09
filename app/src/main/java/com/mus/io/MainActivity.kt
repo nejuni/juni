@@ -1377,7 +1377,6 @@ private fun juniApp(
                         }
                     }
                 }
-                QueueBulkAction.DOWNLOAD -> false
             }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
@@ -1605,9 +1604,6 @@ private fun juniApp(
                 }
             },
             lyrics = lyrics,
-            lyricsSource = null,
-            lyricsProviderStates = emptyMap(),
-            onSelectLyricsProvider = {},
             lyricsUnavailable = lyricsChecked && lyrics.isNullOrEmpty(),
             lyricsOffsetOpen = showLyricsOffset,
             onDismissLyricsOffset = { showLyricsOffset = false },

@@ -132,7 +132,6 @@
     <string name="player_theme_legacy_subtitle">Mang lại các đốm màu chuyển động phía sau trình phát từ phiên bản 1.5</string>
     <string name="synced_lyrics">Lời bài hát đồng bộ</string>
     <string name="synced_lyrics_subtitle">Làm sáng các từ trên trình phát khi đang được hát</string>
-    <string name="lyrics_sources">Nguồn lời bài hát</string>
     <string name="clear_image_cache">Xóa bộ nhớ đệm hình ảnh</string>
     <string name="clear_image_cache_subtitle">Giải phóng dung lượng do ảnh bìa album sử dụng</string>
     <string name="play_next_on_swipe">Phát tiếp khi vuốt</string>
@@ -200,7 +199,6 @@
     </plurals>
     <string name="like">Thích</string>
     <string name="listening_history">Lịch sử nghe</string>
-    <string name="lyrics_sources_order">Các nguồn được thử theo thứ tự này. Kéo để sắp xếp lại. Nguồn đầu tiên có lời sẽ được sử dụng, trừ khi ưu tiên lời đồng bộ từng từ.</string>
     <string name="no_playlists_yet">Chưa có danh sách phát nào. Dùng hàng bên trên để tạo danh sách phát.</string>
     <string name="no_tracks_here">Không có bản nhạc nào ở đây</string>
     <string name="one_hour">1 giờ</string>
@@ -333,7 +331,6 @@
     <string name="rename">Đổi tên</string>
     <string name="delete_playlist">Xóa danh sách phát</string>
     <string name="delete_playlist_confirmation">Xóa “%1$s”? Nhấn lần nữa để xác nhận.</string>
-    <string name="no_lyrics_sources_enabled">Không có. Sẽ không tải lời bài hát.</string>
     <string name="swipe_plays_next">Vuốt bài hát để phát tiếp theo</string>
     <string name="swipe_adds_to_queue">Khi tắt, vuốt sẽ thêm bài hát vào cuối hàng đợi</string>
     <string name="import_backup_warning">Thao tác này sẽ thay thế cài đặt và lịch sử nghe trên thiết bị bằng nội dung của tệp sao lưu. Hãy xuất dữ liệu hiện tại trước nếu bạn muốn giữ lại.</string>
@@ -826,7 +823,7 @@
     <string name="lyrics_share_image">Hình ảnh</string>
     <string name="lyrics_share_saving">Đang lưu…</string>
     <string name="lyrics_share_gradient">Chuyển màu</string>
-    <string name="lyrics_share_show_logo">Hiện logo BitChord</string>
+    <string name="lyrics_share_show_logo">Show Juni logo</string>
     <string name="member_since">Thành viên từ</string>
     <string name="pinned">Đã ghim</string>
     <string name="replay_minutes_value">%1$s</string>

@@ -134,7 +134,6 @@ import com.nejuni.juni.data.lyrics.isGeniusSectionHeader
 import com.nejuni.juni.data.lyrics.GrowingWord
 import com.nejuni.juni.data.lyrics.LyricAlignment
 import com.nejuni.juni.data.lyrics.LyricLine
-import com.nejuni.juni.data.lyrics.LyricsSource
 import com.nejuni.juni.data.lyrics.translationLanguageName
 import com.nejuni.juni.ui.haptics.Haptic
 import com.nejuni.juni.ui.haptics.Haptics
@@ -533,25 +532,13 @@ private data class TranslationParticle(
     val delay: Float,
 )
 
-/**
- * Source/status caption, with the provider chooser hung off the caption itself.
- *
- * The provider's name is the one line here that names something the reader can
- * act on — it is a choice, not a fact — so it is the line that opens the
- * chooser, underlined the way the other actions are.
- *
- * The link is absent where it has nothing to open: a line that only says the
- * lookup is still running is a fact, and one that says there are no lyrics is a
- * finding rather than a choice.
- */
+/** Optional status caption shown only while lyrics are loading or transformed. */
 @Composable
 internal fun LyricsStatusWithChange(
-    status: String,
-    /** Present when [status] names something the reader can switch away from. */
-    onStatusClick: (() -> Unit)? = null,
+    status: String?,
     modifier: Modifier = Modifier,
 ) {
-    val haptics = rememberHaptics()
+    if (status == null) return
     Row(
         modifier = modifier.additiveChrome(LocalPlayerChrome.current),
         verticalAlignment = Alignment.CenterVertically,
@@ -560,24 +547,9 @@ internal fun LyricsStatusWithChange(
             text = status,
             style = MaterialTheme.typography.titleMedium,
             color = chromeWhite(0.55f),
-            textDecoration = if (onStatusClick != null) TextDecoration.Underline else null,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .weight(1f, fill = false)
-                .then(
-                    if (onStatusClick != null) {
-                        Modifier.clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) {
-                            haptics.play(Haptic.Select)
-                            onStatusClick()
-                        }
-                    } else {
-                        Modifier
-                    },
-                ),
+            modifier = Modifier.weight(1f, fill = false),
         )
     }
 }
@@ -3098,7 +3070,7 @@ internal class LyricsTranslationUi(
     val transition: Int,
     val reduceMotion: Boolean,
     /** The line naming the lyrics' source, or what the translation is doing. */
-    val status: String,
+    val status: String?,
     val toggleTranslation: () -> Unit,
     val toggleRomanization: () -> Unit,
 )
@@ -3112,7 +3084,6 @@ internal class LyricsTranslationUi(
 internal fun rememberLyricsTranslation(
     trackId: String,
     lyrics: List<LyricLine>?,
-    lyricsSource: LyricsSource?,
     lyricsUnavailable: Boolean,
     /** What the status line says while the lyrics are still being looked up. */
     loadingText: String,
@@ -3308,10 +3279,9 @@ internal fun rememberLyricsTranslation(
             stringResource(Res.string.lyrics_already_in_language, translationLanguageName)
         romanizationState is LyricsTranslationUiState.SameLanguage ->
             stringResource(Res.string.lyrics_already_romanized)
-        lyricsSource != null -> stringResource(Res.string.lyrics_by, lyricsSource.label)
         lyricsUnavailable -> stringResource(Res.string.no_lyrics_found)
         lyrics.isNullOrEmpty() -> loadingText
-        else -> stringResource(Res.string.lyrics_saved_with_download)
+        else -> null
     }
 
     return LyricsTranslationUi(
