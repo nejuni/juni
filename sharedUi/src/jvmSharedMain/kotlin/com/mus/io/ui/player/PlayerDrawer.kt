@@ -9,6 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -57,6 +58,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nejuni.juni.ui.components.MENU_FROST_ALPHA
 import com.nejuni.juni.ui.components.MenuFrostDark
 import com.nejuni.juni.ui.components.liveMenuFrost
+import com.nejuni.juni.ui.theme.LocalJuniGlassConfig
+import com.nejuni.juni.ui.theme.PureLiquidTokens
 import com.nejuni.juni.ui.utils.containSheetGestures
 import dev.chrisbanes.haze.HazeState
 import kotlin.math.roundToInt
@@ -209,16 +212,20 @@ fun PlayerDrawer(
                 .offset { IntOffset(0, offset.roundToInt()) }
                 .clip(DRAWER_SHAPE)
                 .then(
-                    // The ⋯ menu's frost, so the drawers and the menu read as one
-                    // material over the player — its own where the player is
-                    // recorded for it, else the same look through the haze.
                     when {
                         reduceDynamicBlur -> Modifier.background(MenuFrostDark)
                         frost != null -> with(frost) {
                             Modifier.frostPanel(DRAWER_SHAPE, MenuFrostDark.copy(alpha = MENU_FROST_ALPHA))
                         }
                         else -> Modifier.liveMenuFrost(hazeState, MenuFrostDark)
-                    }
+                    },
+                )
+                .border(
+                    PureLiquidTokens.edgeBorder(
+                        dark = true,
+                        strength = LocalJuniGlassConfig.current.glassLevel,
+                    ),
+                    DRAWER_SHAPE,
                 )
                 .clickable(
                     indication = null,

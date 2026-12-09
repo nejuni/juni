@@ -748,8 +748,11 @@ private fun SharedTransitionScope.ExpandedTabs(
     val selectedTabIndex = scope.tabs.indexOfFirst { it.key == selectedTabKey }
     val currentSelectedTabIndex by rememberUpdatedState(selectedTabIndex)
     val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val disableAllAnimations by AppSettings.disableAllAnimations.collectAsStateWithLifecycle()
+    val disableDockAnimation by AppSettings.disableDockAnimation.collectAsStateWithLifecycle()
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    val selectionSpec: AnimationSpec<Float> = if (reduceAnimation) {
+    val snapMotion = reduceAnimation || disableAllAnimations || disableDockAnimation
+    val selectionSpec: AnimationSpec<Float> = if (snapMotion) {
         snap()
     } else {
         GlassSpring
@@ -758,7 +761,7 @@ private fun SharedTransitionScope.ExpandedTabs(
 
     val coroutineScope = rememberCoroutineScope()
     val pill = remember { GlassPillMotion(coroutineScope, selectedTabIndex.coerceAtLeast(0)) }
-    pill.reduceMotion = reduceAnimation
+    pill.reduceMotion = snapMotion
     // The lens samples the recorded page, and "reduce dynamic blur" stops that
     // recording. There the flat pill carries the whole motion on its own.
     val glassPill = isGlassSupported() && !reduceDynamicBlur

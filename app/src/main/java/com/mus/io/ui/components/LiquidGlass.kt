@@ -145,16 +145,18 @@ fun Modifier.lightweightLiquidGlass(
     fallbackColor: Color,
 ): Modifier {
     val useGlass = LocalLiquidGlassEnabled.current && isGlassSupported()
+    val glassLevel by AppSettings.glassLevel.collectAsStateWithLifecycle()
     val glassTint = if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) {
         Color(0xFFFAFAFA)
     } else {
-        Color(0xFF121212)
+        Color(0xFF1C1C1E)
     }
     val shapeProvider = ShapeProvider { shape }
+    val scaledOpacity = (SURFACE_OPACITY * glassLevel).coerceIn(0.12f, 0.92f)
 
     return clip(shape)
         .background(
-            color = if (useGlass) glassTint.copy(alpha = SURFACE_OPACITY) else fallbackColor,
+            color = if (useGlass) glassTint.copy(alpha = scaledOpacity) else fallbackColor,
             shape = shape,
         )
         .then(
@@ -224,20 +226,22 @@ fun Modifier.liquidGlass(
             .border(GLASS_EDGE_WIDTH, GLASS_EDGE_COLOR, shape)
     }
     val glassPerformance by AppSettings.glassPerformance.collectAsStateWithLifecycle()
+    val glassLevel by AppSettings.glassLevel.collectAsStateWithLifecycle()
     val backdrop = LocalAppBackdrop.current
     val exportedBackdrop = LocalGlassExport.current
     val density = LocalDensity.current
     val resolutionScale = if (glassPerformance) FROST_RESOLUTION_SCALE else GLASS_RESOLUTION_SCALE
     val blurRadiusDp = if (glassPerformance) FROST_BLUR_RADIUS_DP else BLUR_RADIUS_DP
-    val blurPx = with(density) { blurRadiusDp.dp.toPx() } * resolutionScale
+    val blurPx = with(density) { (blurRadiusDp * glassLevel.coerceIn(0.2f, 2f)).dp.toPx() } * resolutionScale
     val lensHeightPx = with(density) { (LENS_HEIGHT * LENS_MAX_DP).dp.toPx() } * resolutionScale
     val lensAmountPx = with(density) { (LENS_AMOUNT * LENS_MAX_DP).dp.toPx() } * resolutionScale
     val themeTint = if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) {
-        Color(0xFFFAFAFA)
+        Color(0xFFFFFFFF)
     } else {
-        Color(0xFF121212)
+        Color(0xFF1C1C1E)
     }
-    val surfaceTintColor = surfaceTint ?: themeTint.copy(alpha = SURFACE_OPACITY)
+    val scaledOpacity = (SURFACE_OPACITY * glassLevel).coerceIn(0.10f, 0.92f)
+    val surfaceTintColor = surfaceTint ?: themeTint.copy(alpha = scaledOpacity)
 
     return drawBackdrop(
         backdrop = backdrop,

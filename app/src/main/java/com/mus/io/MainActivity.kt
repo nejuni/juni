@@ -168,6 +168,8 @@ import com.nejuni.juni.ui.components.floatingtabbar.rememberFloatingTabBarScroll
 import com.nejuni.juni.ui.components.FrostedTopBar
 import com.nejuni.juni.ui.components.LocalAppBackdrop
 import com.nejuni.juni.ui.components.LocalLiquidGlassEnabled
+import com.nejuni.juni.ui.theme.JuniGlassConfig
+import com.nejuni.juni.ui.theme.LocalJuniGlassConfig
 import com.nejuni.juni.ui.components.backdrop.backdrops.LayerBackdrop
 import com.nejuni.juni.ui.components.backdrop.backdrops.layerBackdrop
 import com.nejuni.juni.ui.components.backdrop.backdrops.rememberLayerBackdrop
@@ -288,18 +290,48 @@ class MainActivity : AppCompatActivity() {
         setContent {
             val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
             val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
-            val highPerformance by AppSettings.highPerformanceMode.collectAsStateWithLifecycle()
             val liquidGlassEnabled by AppSettings.liquidGlass.collectAsStateWithLifecycle()
+            val glassLevel by AppSettings.glassLevel.collectAsStateWithLifecycle()
+            val pillColorStrength by AppSettings.pillColorStrength.collectAsStateWithLifecycle()
+            val disableAllAnimations by AppSettings.disableAllAnimations.collectAsStateWithLifecycle()
+            val disableDockAnimation by AppSettings.disableDockAnimation.collectAsStateWithLifecycle()
+            val disableSwitchAnimation by AppSettings.disableSwitchAnimation.collectAsStateWithLifecycle()
+            val disableTouchBounce by AppSettings.disableTouchBounce.collectAsStateWithLifecycle()
+            val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+            val lowRamMode by AppSettings.lowRamMode.collectAsStateWithLifecycle()
             val iosOverscrollFactory = rememberIosOverscrollFactory()
             val performanceRefreshRate by AppSettings.performanceRefreshRate.collectAsStateWithLifecycle()
             val composeView = LocalView.current
-            LaunchedEffect(highPerformance, performanceRefreshRate, composeView) {
-                applyPerformanceMode(highPerformance, performanceRefreshRate, composeView)
+            LaunchedEffect(performanceRefreshRate, composeView) {
+                applyRefreshRatePreference(performanceRefreshRate, composeView)
             }
             val darkTheme = when (theme) {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
+            }
+            val juniGlassConfig = remember(
+                darkTheme,
+                glassLevel,
+                pillColorStrength,
+                disableAllAnimations,
+                disableDockAnimation,
+                disableSwitchAnimation,
+                disableTouchBounce,
+                reduceDynamicBlur,
+                lowRamMode,
+            ) {
+                JuniGlassConfig(
+                    dark = darkTheme,
+                    glassLevel = glassLevel,
+                    pillColorStrength = pillColorStrength,
+                    disableAllAnimations = disableAllAnimations,
+                    disableDockAnimation = disableDockAnimation,
+                    disableSwitchAnimation = disableSwitchAnimation,
+                    disableTouchBounce = disableTouchBounce,
+                    disableGlassBlur = reduceDynamicBlur,
+                    lowRamMode = lowRamMode,
+                )
             }
             juniTheme(darkTheme = darkTheme, font = appFont) {
                 // The glass surfaces sample this layer, and a layer records only
@@ -323,6 +355,7 @@ class MainActivity : AppCompatActivity() {
                     LocalOverscrollFactory provides iosOverscrollFactory,
                     LocalLiquidGlassEnabled provides liquidGlassEnabled,
                     LocalAppBackdrop provides appBackdrop,
+                    LocalJuniGlassConfig provides juniGlassConfig,
                 ) {
                 // The window's width, measured rather than asked for.
                 //
@@ -362,11 +395,15 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * Requests a window refresh rate without forcing a display mode or
-     * resolution. Android may still lower it for temperature, battery state or
-     * hardware limits, which is why Settings describes this as a preference.
+     * resolution. When [refreshRate] is 0 (Auto), Android's default policy runs.
      */
-    private fun applyPerformanceMode(enabled: Boolean, refreshRate: Int, composeView: View) {
-        val supportedRefreshRate = composeView.display.resolvePerformanceRefreshRate(refreshRate)
+    private fun applyRefreshRatePreference(refreshRate: Int, composeView: View) {
+        val enabled = refreshRate > 0
+        val supportedRefreshRate = if (enabled) {
+            composeView.display.resolvePerformanceRefreshRate(refreshRate)
+        } else {
+            0
+        }
         window.attributes = window.attributes.apply {
             preferredRefreshRate = if (enabled) supportedRefreshRate.toFloat() else 0f
         }

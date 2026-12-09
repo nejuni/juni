@@ -255,10 +255,7 @@ object AppSettings {
     /** Whether the one-time Diwali 2026 greeting has been seen and dismissed. */
     val diwaliGreetingShown = MutableStateFlow(false)
 
-    /** Requests a sustained high-refresh UI. Off keeps Android's automatic policy. */
-    val highPerformanceMode = MutableStateFlow(false)
-
-    /** Preferred UI refresh rate while [highPerformanceMode] is enabled. */
+    /** Requests a sustained UI refresh rate preference (Auto = 0). */
     val performanceRefreshRate = MutableStateFlow(DEFAULT_PERFORMANCE_REFRESH_RATE)
 
     /** Stop playback when the app is swiped away from the recent apps screen. */
@@ -289,8 +286,29 @@ object AppSettings {
      */
     val disableBlendEffects = MutableStateFlow(false)
 
-    /** Real backdrop-sampled glass (blur, lens refraction) on the floating nav bar, Android 12+ only. */
-    val liquidGlass = MutableStateFlow(false)
+    /** Real Pure Liquid Glass rendering on bars, chrome, and cards, Android 12+ lens + Pure Liquid Glass panels. */
+    val liquidGlass = MutableStateFlow(true)
+
+    /** Liquid Glass intensity multiplier (0.0..2.0, default 1.0 = 100%). */
+    val glassLevel = MutableStateFlow(1.0f)
+
+    /** Uniform pill, badge, and accent color strength multiplier (0.35..1.50, default 1.0 = 100%). */
+    val pillColorStrength = MutableStateFlow(1.0f)
+
+    /** Master switch disabling all springs, droplets, bounce, and dock animations. */
+    val disableAllAnimations = MutableStateFlow(false)
+
+    /** Disables sliding lens & stretch spring on the bottom navigation dock. */
+    val disableDockAnimation = MutableStateFlow(false)
+
+    /** Skips AGSL droplet refraction shader on switches to reduce GPU usage. */
+    val disableSwitchAnimation = MutableStateFlow(false)
+
+    /** Removes press squeeze bounce on pills and icon buttons. */
+    val disableTouchBounce = MutableStateFlow(false)
+
+    /** Reduces artwork/backdrop memory footprint. */
+    val lowRamMode = MutableStateFlow(false)
 
     /**
      * Frosts the glass instead of refracting it, for phones the lens shader is too
@@ -471,10 +489,34 @@ object AppSettings {
         audioQualityWifi.value = readQuality(KEY_QUALITY_WIFI)
         audioQualityCellular.value = readQuality(KEY_QUALITY_CELLULAR)
         crossfadeSeconds.value = prefs.getInt(KEY_CROSSFADE, 0)
-        if (highPerformanceMode.value) {
-            reduceAnimation.value = false
-            reduceDynamicBlur.value = false
-        }
+        themeMode.value = runCatching {
+            ThemeMode.valueOf(prefs.getString(KEY_THEME, ThemeMode.DARK.name) ?: ThemeMode.DARK.name)
+        }.getOrDefault(ThemeMode.DARK)
+        appFont.value = runCatching {
+            AppFont.valueOf(prefs.getString(KEY_APP_FONT, AppFont.DEFAULT.name) ?: AppFont.DEFAULT.name)
+        }.getOrDefault(AppFont.DEFAULT)
+        reduceAnimation.value = prefs.getBoolean(KEY_REDUCE_ANIMATION, false)
+        reduceDynamicBlur.value = prefs.getBoolean(KEY_REDUCE_BLUR, false)
+        disableBlendEffects.value = prefs.getBoolean(KEY_DISABLE_BLEND_EFFECTS, false)
+        liquidGlass.value = prefs.getBoolean(KEY_LIQUID_GLASS, true)
+        glassPerformance.value = prefs.getBoolean(KEY_GLASS_PERFORMANCE, false)
+        progressiveBlur.value = prefs.getBoolean(KEY_PROGRESSIVE_BLUR, false)
+        glassLevel.value = prefs.getFloat(KEY_GLASS_LEVEL, 1.0f).coerceIn(0f, 2f)
+        pillColorStrength.value = prefs.getFloat(KEY_PILL_COLOR_STRENGTH, 1.0f).coerceIn(0.35f, 1.50f)
+        disableAllAnimations.value = prefs.getBoolean(KEY_DISABLE_ALL_ANIMATIONS, false)
+        disableDockAnimation.value = prefs.getBoolean(KEY_DISABLE_DOCK_ANIMATION, false)
+        disableSwitchAnimation.value = prefs.getBoolean(KEY_DISABLE_SWITCH_ANIMATION, false)
+        disableTouchBounce.value = prefs.getBoolean(KEY_DISABLE_TOUCH_BOUNCE, false)
+        lowRamMode.value = prefs.getBoolean(KEY_LOW_RAM_MODE, false)
+        performanceRefreshRate.value = prefs.getInt(KEY_PERFORMANCE_REFRESH_RATE, DEFAULT_PERFORMANCE_REFRESH_RATE)
+        showNerdStats.value = prefs.getBoolean(KEY_NERD_STATS, false)
+        stopOnTaskRemoved.value = prefs.getBoolean(KEY_STOP_ON_TASK_REMOVED, true)
+        hideVolumeBar.value = prefs.getBoolean(KEY_HIDE_VOLUME_BAR, false)
+        hideStatusBarInPlayer.value = prefs.getBoolean(KEY_HIDE_STATUS_BAR_IN_PLAYER, false)
+        hideSongStatus.value = prefs.getBoolean(KEY_HIDE_SONG_STATUS, false)
+        showQueueHistory.value = prefs.getBoolean(KEY_SHOW_QUEUE_HISTORY, false)
+        swipeToPlayNext.value = prefs.getBoolean(KEY_SWIPE_TO_PLAY_NEXT, false)
+        lyricsBlur.value = prefs.getBoolean(KEY_LYRICS_BLUR, true)
         animatedCanvas.value = prefs.getBoolean(KEY_ANIMATED_CANVAS, true)
         canvasOverCellular.value = prefs.getBoolean(KEY_CANVAS_OVER_CELLULAR, false)
         canvasAutoHide.value = prefs.getBoolean("spotify_canvas_auto_hide", true)
@@ -695,10 +737,7 @@ object AppSettings {
 
     fun setReduceAnimation(value: Boolean) {
         reduceAnimation.value = value
-        if (value) highPerformanceMode.value = false
-        val editor = prefs.edit().putBoolean(KEY_REDUCE_ANIMATION, value)
-        if (value) editor.putBoolean(KEY_HIGH_PERFORMANCE_MODE, false)
-        editor.apply()
+        prefs.edit().putBoolean(KEY_REDUCE_ANIMATION, value).apply()
     }
 
     fun setDiwaliGreetingShown() {
@@ -743,10 +782,7 @@ object AppSettings {
 
     fun setReduceDynamicBlur(value: Boolean) {
         reduceDynamicBlur.value = value
-        if (value) highPerformanceMode.value = false
-        val editor = prefs.edit().putBoolean(KEY_REDUCE_BLUR, value)
-        if (value) editor.putBoolean(KEY_HIGH_PERFORMANCE_MODE, false)
-        editor.apply()
+        prefs.edit().putBoolean(KEY_REDUCE_BLUR, value).apply()
     }
 
     fun setLiquidGlass(value: Boolean) {
@@ -764,18 +800,41 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_PROGRESSIVE_BLUR, value).apply()
     }
 
-    fun setHighPerformanceMode(value: Boolean) {
-        highPerformanceMode.value = value
-        if (value) {
-            reduceAnimation.value = false
-            reduceDynamicBlur.value = false
-        }
-        val editor = prefs.edit().putBoolean(KEY_HIGH_PERFORMANCE_MODE, value)
-        if (value) {
-            editor.putBoolean(KEY_REDUCE_ANIMATION, false)
-            editor.putBoolean(KEY_REDUCE_BLUR, false)
-        }
-        editor.apply()
+    fun setGlassLevel(value: Float) {
+        val clamped = value.coerceIn(0f, 2f)
+        glassLevel.value = clamped
+        prefs.edit().putFloat(KEY_GLASS_LEVEL, clamped).apply()
+    }
+
+    fun setPillColorStrength(value: Float) {
+        val clamped = value.coerceIn(0.35f, 1.50f)
+        pillColorStrength.value = clamped
+        prefs.edit().putFloat(KEY_PILL_COLOR_STRENGTH, clamped).apply()
+    }
+
+    fun setDisableAllAnimations(value: Boolean) {
+        disableAllAnimations.value = value
+        prefs.edit().putBoolean(KEY_DISABLE_ALL_ANIMATIONS, value).apply()
+    }
+
+    fun setDisableDockAnimation(value: Boolean) {
+        disableDockAnimation.value = value
+        prefs.edit().putBoolean(KEY_DISABLE_DOCK_ANIMATION, value).apply()
+    }
+
+    fun setDisableSwitchAnimation(value: Boolean) {
+        disableSwitchAnimation.value = value
+        prefs.edit().putBoolean(KEY_DISABLE_SWITCH_ANIMATION, value).apply()
+    }
+
+    fun setDisableTouchBounce(value: Boolean) {
+        disableTouchBounce.value = value
+        prefs.edit().putBoolean(KEY_DISABLE_TOUCH_BOUNCE, value).apply()
+    }
+
+    fun setLowRamMode(value: Boolean) {
+        lowRamMode.value = value
+        prefs.edit().putBoolean(KEY_LOW_RAM_MODE, value).apply()
     }
 
     fun setPerformanceRefreshRate(value: Int) {
@@ -1007,7 +1066,7 @@ object AppSettings {
     private const val DEFAULT_PERFORMANCE_REFRESH_RATE = 120
 
     private fun normalizePerformanceRefreshRate(value: Int): Int =
-        value.takeIf { it in 50..240 } ?: DEFAULT_PERFORMANCE_REFRESH_RATE
+        if (value == 0) 0 else value.takeIf { it in 50..240 } ?: DEFAULT_PERFORMANCE_REFRESH_RATE
 
     private const val KEY_QUALITY_LEGACY = "audio_quality"
     private const val KEY_QUALITY_WIFI = "audio_quality_wifi"
@@ -1038,8 +1097,14 @@ object AppSettings {
     private const val KEY_NERD_STATS = "show_nerd_stats"
     private const val KEY_REDUCE_ANIMATION = "reduce_animation"
     private const val KEY_DIWALI_GREETING_SHOWN = "diwali_greeting_2026_shown"
-    private const val KEY_HIGH_PERFORMANCE_MODE = "high_performance_mode"
     private const val KEY_PERFORMANCE_REFRESH_RATE = "performance_refresh_rate"
+    private const val KEY_GLASS_LEVEL = "glass_level"
+    private const val KEY_PILL_COLOR_STRENGTH = "pill_color_strength"
+    private const val KEY_DISABLE_ALL_ANIMATIONS = "disable_all_animations"
+    private const val KEY_DISABLE_DOCK_ANIMATION = "disable_dock_animation"
+    private const val KEY_DISABLE_SWITCH_ANIMATION = "disable_switch_animation"
+    private const val KEY_DISABLE_TOUCH_BOUNCE = "disable_touch_bounce"
+    private const val KEY_LOW_RAM_MODE = "low_ram_mode"
     private const val KEY_STOP_ON_TASK_REMOVED = "stop_on_task_removed"
     private const val KEY_HIDE_VOLUME_BAR = "hide_volume_bar"
     private const val KEY_HIDE_STATUS_BAR_IN_PLAYER = "hide_status_bar_in_player"

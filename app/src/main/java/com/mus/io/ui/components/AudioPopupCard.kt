@@ -1,6 +1,7 @@
 package com.nejuni.juni.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -31,12 +32,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nejuni.juni.data.settings.AppSettings
 import com.nejuni.juni.ui.utils.containSheetGestures
 import com.nejuni.juni.ui.player.LocalPlayerFrost
+import com.nejuni.juni.ui.theme.LocalJuniGlassConfig
+import com.nejuni.juni.ui.theme.PureLiquidTokens
 import dev.chrisbanes.haze.HazeState
 
 private val POPUP_CARD_SHAPE = RoundedCornerShape(ALERT_CORNER)
-private val POPUP_SCRIM_COLOR = Color.Black.copy(alpha = 0.4f)
-private val POPUP_WIDTH = 320.dp
-private val POPUP_CONTENT_MAX_HEIGHT = 420.dp
+private val POPUP_SCRIM_COLOR = Color.Black.copy(alpha = 0.45f)
+private val POPUP_WIDTH = 336.dp
+private val POPUP_CONTENT_MAX_HEIGHT = 480.dp
 
 /**
  * The frosted card the output drawer's popups open into — the one
@@ -92,6 +95,13 @@ internal fun AudioPopupCard(
                         else -> Modifier.liveMenuFrost(hazeState, MenuFrostDark)
                     }
                 )
+                .border(
+                    PureLiquidTokens.edgeBorder(
+                        dark = true,
+                        strength = LocalJuniGlassConfig.current.glassLevel,
+                    ),
+                    POPUP_CARD_SHAPE,
+                )
                 // Swallows the tap before it reaches the scrim behind, so
                 // touching the card itself never dismisses it.
                 .clickable(
@@ -134,10 +144,21 @@ internal fun AudioPopupCard(
                 content = content,
             )
 
-            // Full width: the default rule is indented to clear the pipeline's
-            // icon lane, which left this one sitting right of centre.
             PipelineRule(Modifier)
-            PipelineDoneAction(label = doneLabel, onClick = onDismiss)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                LiquidPillButton(
+                    text = doneLabel,
+                    onClick = onDismiss,
+                    color = PureLiquidTokens.accent(dark = true),
+                    active = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
     }
 }

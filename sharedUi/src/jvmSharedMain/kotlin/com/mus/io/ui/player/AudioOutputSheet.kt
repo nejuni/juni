@@ -1,6 +1,7 @@
 package com.nejuni.juni.ui.player
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -53,6 +54,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nejuni.juni.sharedui.resources.*
 import com.nejuni.juni.ui.haptics.Haptic
 import com.nejuni.juni.ui.haptics.rememberHaptics
+import com.nejuni.juni.ui.theme.LocalJuniGlassConfig
+import com.nejuni.juni.ui.theme.PureLiquidTokens
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.delay
 import java.util.Locale
@@ -127,6 +130,8 @@ internal fun AudioOutputSheet(
 @Composable
 private fun AudioPipelineRow(onClick: () -> Unit) {
     val haptics = rememberHaptics()
+    val glassCfg = LocalJuniGlassConfig.current
+    val accent = PureLiquidTokens.aqua(true)
     val outputFormat by PlayerPlatform.host.outputFormat.collectAsStateWithLifecycle()
     val subtitle = outputFormat.summary
 
@@ -134,7 +139,8 @@ private fun AudioPipelineRow(onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(ROW_SHAPE)
-            .background(Color.White.copy(alpha = 0.05f))
+            .background(Color.White.copy(alpha = 0.06f))
+            .border(0.85.dp, PureLiquidTokens.edgeBrush(dark = true, strength = glassCfg.glassLevel), ROW_SHAPE)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -149,13 +155,14 @@ private fun AudioPipelineRow(onClick: () -> Unit) {
             modifier = Modifier
                 .size(40.dp)
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.08f)),
+                .background(PureLiquidTokens.badgeBg(accent, config = glassCfg))
+                .border(0.75.dp, PureLiquidTokens.pillBorder(accent, active = true, config = glassCfg), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = Icons.Rounded.GraphicEq,
                 contentDescription = null,
-                tint = Color.White.copy(alpha = 0.7f),
+                tint = PureLiquidTokens.pillText(accent, active = true, config = glassCfg),
                 modifier = Modifier.size(20.dp),
             )
         }
@@ -163,24 +170,33 @@ private fun AudioPipelineRow(onClick: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Text(
                 text = stringResource(Res.string.audio_pipeline),
-                style = MaterialTheme.typography.bodyLarge,
-                color = Color.White.copy(alpha = 0.85f),
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = Color.White.copy(alpha = 0.94f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelMedium,
-                color = Color.White.copy(alpha = 0.55f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Spacer(Modifier.height(3.dp))
+            Box(
+                modifier = Modifier
+                    .clip(PureLiquidTokens.pillShape)
+                    .background(PureLiquidTokens.pillBg(accent, active = true, config = glassCfg))
+                    .border(0.7.dp, PureLiquidTokens.pillBorder(accent, active = true, config = glassCfg), PureLiquidTokens.pillShape)
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+            ) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = PureLiquidTokens.pillText(accent, active = true, config = glassCfg),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
+        Spacer(Modifier.width(8.dp))
         Icon(
             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
             contentDescription = null,
-            tint = Color.White.copy(alpha = 0.35f),
+            tint = Color.White.copy(alpha = 0.45f),
             modifier = Modifier.size(20.dp),
         )
     }
@@ -198,12 +214,25 @@ private fun OutputRow(
     onSelect: () -> Unit,
 ) {
     val haptics = rememberHaptics()
+    val glassCfg = LocalJuniGlassConfig.current
+    val accent = PureLiquidTokens.accent(dark = true)
     val active = device.isActive
+    val rowBg = if (active) {
+        PureLiquidTokens.pillBg(accent, active = true, config = glassCfg)
+    } else {
+        Color.White.copy(alpha = 0.06f)
+    }
+    val rowBorderColor = if (active) {
+        PureLiquidTokens.pillBorder(accent, active = true, config = glassCfg)
+    } else {
+        Color.White.copy(alpha = 0.10f)
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(ROW_SHAPE)
-            .background(Color.White.copy(alpha = if (active) 0.10f else 0.05f))
+            .background(rowBg)
+            .border(0.85.dp, rowBorderColor, ROW_SHAPE)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -219,13 +248,17 @@ private fun OutputRow(
             modifier = Modifier
                 .size(40.dp)
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = if (active) 0.16f else 0.08f)),
+                .background(
+                    if (active) PureLiquidTokens.badgeBg(accent, config = glassCfg)
+                    else Color.White.copy(alpha = 0.08f),
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = iconFor(device),
                 contentDescription = null,
-                tint = Color.White.copy(alpha = if (active) 1f else 0.7f),
+                tint = if (active) PureLiquidTokens.pillText(accent, active = true, config = glassCfg)
+                else Color.White.copy(alpha = 0.72f),
                 modifier = Modifier.size(21.dp),
             )
         }
@@ -245,17 +278,26 @@ private fun OutputRow(
                 Text(
                     text = stringResource(Res.string.audio_output_playing),
                     style = MaterialTheme.typography.labelMedium,
-                    color = Color.White.copy(alpha = 0.55f),
+                    color = PureLiquidTokens.pillText(accent, active = true, config = glassCfg),
                 )
             }
         }
         if (active) {
-            Icon(
-                imageVector = Icons.Rounded.Check,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(20.dp),
-            )
+            Box(
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .background(PureLiquidTokens.badgeBg(accent, config = glassCfg))
+                    .border(0.75.dp, PureLiquidTokens.pillBorder(accent, active = true, config = glassCfg), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = null,
+                    tint = PureLiquidTokens.pillText(accent, active = true, config = glassCfg),
+                    modifier = Modifier.size(16.dp),
+                )
+            }
         }
     }
 }
@@ -295,18 +337,20 @@ private fun VolumeRow(routeKey: Any) {
         }
     }
 
+    val glassCfg = LocalJuniGlassConfig.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(ROW_SHAPE)
-            .background(Color.White.copy(alpha = 0.05f))
-            .padding(horizontal = 16.dp, vertical = 16.dp),
+            .background(Color.White.copy(alpha = 0.06f))
+            .border(0.85.dp, PureLiquidTokens.edgeBrush(dark = true, strength = glassCfg.glassLevel), ROW_SHAPE)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             imageVector = if (level > 0f) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
             contentDescription = null,
-            tint = Color.White.copy(alpha = 0.6f),
+            tint = PureLiquidTokens.accent(dark = true),
             modifier = Modifier.size(20.dp),
         )
         Spacer(Modifier.width(12.dp))
@@ -321,6 +365,12 @@ private fun VolumeRow(routeKey: Any) {
             idleHeight = 6.dp,
             activeHeight = 10.dp,
             modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = "${(level * 100f).roundToInt()}%",
+            style = MaterialTheme.typography.labelMedium,
+            color = Color.White.copy(alpha = 0.78f),
         )
     }
 }

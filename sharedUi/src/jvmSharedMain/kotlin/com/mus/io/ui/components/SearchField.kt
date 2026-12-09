@@ -38,6 +38,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import com.nejuni.juni.ui.theme.LocalJuniGlassConfig
+import com.nejuni.juni.ui.theme.pureLiquidGlass
 
 /**
  * True where a search field sits on a surface its host draws — the top bar's
@@ -78,10 +80,10 @@ fun SearchField(
                 if (LocalSearchFieldOnSurface.current) {
                     Modifier.fillMaxHeight()
                 } else {
-                    // Fixed height prevents the row from growing when text is entered
+                    val glassCfg = LocalJuniGlassConfig.current
                     Modifier
                         .height(46.dp)
-                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(11.dp))
+                        .pureLiquidGlass(RoundedCornerShape(50), config = glassCfg)
                 },
             )
             // Asymmetric: the magnifier is a button now and wants a real touch

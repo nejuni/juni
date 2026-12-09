@@ -9,7 +9,11 @@ import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import com.nejuni.juni.ui.theme.PureLiquidTokens
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
@@ -68,6 +72,7 @@ import com.nejuni.juni.playback.AudioOutputStatus
 import com.nejuni.juni.playback.audio.bitperfect.BitPerfectOutput
 import com.nejuni.juni.playback.dsd.DsdFilter
 import com.nejuni.juni.playback.dsd.DsdFormat
+import com.nejuni.juni.ui.theme.LocalJuniGlassConfig
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.isActive
 import java.util.Locale
@@ -172,7 +177,8 @@ fun AudioPipelineDialog(
         }
     }
 
-    val isSignalActive = isPlaying && !isReducedMotion
+    val glassCfg = LocalJuniGlassConfig.current
+    val isSignalActive = isPlaying && !isReducedMotion && glassCfg.allowAnimations
 
     val flowAlpha by animateFloatAsState(
         targetValue = if (isSignalActive) 1f else 0f,
@@ -244,12 +250,38 @@ fun AudioPipelineDialog(
         ) {
             // 1. Track Info Stage
             val sourceName = nerdStats?.sourceName ?: "—"
-            // DSD is the one source whose own rate is not the rate the
-            // rest of the pipeline runs at: DsdExtractor hands the
-            // renderer 176.4 kHz PCM, so every stage after this one has
-            // to be told that rate instead of the DSD bit rate.
             val dsdRateHz = nerdStats?.takeIf { it.mimeType?.startsWith("audio/dsd") == true }?.sampleRateHz
             val pcmRateHz = if (dsdRateHz != null) DsdFormat.PCM_RATE else nerdStats?.sampleRateHz
+            val bitExactText = bitExactVerdict(
+                dsd = dsdRateHz != null,
+                bitPerfect = bitPerfect,
+                outputExact = outputStatus.outputExact,
+                outputExactDetail = outputStatus.outputExactDetail,
+                loudnessActive = loudnessNormalization && outputStatus.loudnessGainDb != null,
+                eqActive = eqEnabled,
+                spatialActive = spatialAudio,
+            )
+            val isExact = bitExactText.startsWith("Yes")
+            val verdictTint = if (isExact) PureLiquidTokens.green(true) else PureLiquidTokens.orange(true)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .clip(PureLiquidTokens.pillShape)
+                    .background(PureLiquidTokens.pillBg(verdictTint, active = true, config = glassCfg))
+                    .border(
+                        0.8.dp,
+                        PureLiquidTokens.pillBorder(verdictTint, active = true, config = glassCfg),
+                        PureLiquidTokens.pillShape,
+                    )
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    text = "${stringResource(R.string.pipeline_bit_exact)}: $bitExactText",
+                    color = PureLiquidTokens.pillText(verdictTint, active = true, config = glassCfg),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
             val codec = NerdStats.codecLabel(nerdStats?.mimeType) ?: nerdStats?.mimeType ?: "—"
             val format = nerdStats?.container?.let { "$codec ($it)" } ?: codec
             // A lossy codec has no bit depth of its own; the decoder's PCM
