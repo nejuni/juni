@@ -11,7 +11,6 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
-import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.ColorUtils
 import androidx.palette.graphics.Palette
 import coil3.SingletonImageLoader
@@ -730,9 +729,9 @@ internal fun ellipsised(text: String, paint: Paint, width: Float): String {
  * share button.
  */
 internal class Fonts(context: Context) {
-    private val heavy = font(context, R.font.sf_pro_display_heavy) ?: Typeface.DEFAULT_BOLD
-    private val semibold = font(context, R.font.sf_pro_display_semibold) ?: Typeface.DEFAULT_BOLD
-    private val regular = font(context, R.font.sf_pro_display_regular) ?: Typeface.DEFAULT
+    private val heavy: Typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+    private val semibold: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    private val regular: Typeface = Typeface.DEFAULT
 
     fun heading(size: Float, color: Int) = paint(heavy, size, color)
 
@@ -748,9 +747,6 @@ internal class Fonts(context: Context) {
             textSize = size
             this.color = color
         }
-
-    private fun font(context: Context, id: Int): Typeface? =
-        runCatching { ResourcesCompat.getFont(context, id) }.getOrNull()
 }
 
 internal suspend fun loadBitmap(context: Context, url: String): Bitmap? = runCatching {

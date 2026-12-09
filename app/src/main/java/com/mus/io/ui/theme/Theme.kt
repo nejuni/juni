@@ -12,11 +12,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
-import com.nejuni.juni.R
 import com.nejuni.juni.data.settings.AppFont
 
 // Apple Music's signature red. No longer the primary accent, but kept for the
@@ -48,8 +46,10 @@ private val LightColors = lightColorScheme(
 )
 
 /**
- * SF Pro Display, the face Apple Music itself is set in, drawn one weight
- * lighter than it is asked for.
+ * The device's system font (Roboto / OEM default). Weights are the standard
+ * system weights; no bundled fonts.
+ *
+ * (Historical note: this used to be SF Pro Display drawn one weight lighter.)
  *
  * Measured against Apple Music's own screens, every weight here came out a
  * cut heavier than the same text there: its titles are Semibold where these
@@ -64,13 +64,7 @@ private val LightColors = lightColorScheme(
  * Compose synthesises nothing, so a weight outside these falls back to the
  * nearest one listed.
  */
-val SFProDisplay = FontFamily(
-    Font(R.font.sf_pro_display_regular, FontWeight.W400),
-    Font(R.font.sf_pro_display_regular, FontWeight.W500),
-    Font(R.font.sf_pro_display_medium, FontWeight.W600),
-    Font(R.font.sf_pro_display_semibold, FontWeight.W700),
-    Font(R.font.sf_pro_display_bold, FontWeight.W800),
-)
+val SFProDisplay: FontFamily = FontFamily.Default
 
 /*
  * Letter spacing measured off Apple Music's own screens: the spacing the
@@ -98,13 +92,7 @@ private val juniTypography = Typography(
  * weight a cut lighter: each weight draws its own cut, Heavy included. Kept for
  * [AppFont.LEGACY].
  */
-val SFProDisplayLegacy = FontFamily(
-    Font(R.font.sf_pro_display_regular, FontWeight.W400),
-    Font(R.font.sf_pro_display_medium, FontWeight.W500),
-    Font(R.font.sf_pro_display_semibold, FontWeight.W600),
-    Font(R.font.sf_pro_display_bold, FontWeight.W700),
-    Font(R.font.sf_pro_display_heavy, FontWeight.W800),
-)
+val SFProDisplayLegacy: FontFamily = FontFamily.Default
 
 // Heavy, tight typography — the original scale [AppFont.LEGACY] restores.
 private val LegacyTypography = Typography(
