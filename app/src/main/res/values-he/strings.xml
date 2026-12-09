@@ -751,8 +751,6 @@
     <string name="scrobble_timing">תזמון scrobble</string>
     <string name="scrobble_tracks">תיעוד רצועות</string>
     <string name="scrobble_tracks_subtitle">רשום הפעלות לציר הזמן של Last.fm שלך</string>
-    <string name="scrobbling_footer">תעד את ההאזנות שלך ל-Last.fm ו-ListenBrainz.</string>
-    <string name="scrobbling_paused_footer">Last.fm ו-ListenBrainz מושהים בגרסה זו ויחזרו מאוחר יותר. חיבורים קיימים נשארים שמורים.</string>
     <string name="search_this_folder">חפש בתיקייה זו</string>
     <string name="second_button">כפתור שני</string>
     <string name="sharing_as">משתף כ-@%1$s</string>

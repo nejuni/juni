@@ -1,18 +1,25 @@
 package com.nejuni.juni.ui.screens
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -22,15 +29,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nejuni.juni.R
 import com.nejuni.juni.data.scrobbling.LastFM
 import com.nejuni.juni.data.settings.AppSettings
 import com.nejuni.juni.ui.components.LiquidSwitch
 import com.nejuni.juni.ui.components.JuniGlassBackdrop
+import com.nejuni.juni.ui.components.liquidGlass
 import com.nejuni.juni.ui.icons.SfIcons
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -68,7 +80,6 @@ fun AccountAndScrobblingScreen(
             if (AppSettings.scrobblingAvailable) {
                 SettingsGroup(
                     header = stringResource(R.string.scrobbling),
-                    footer = stringResource(R.string.scrobbling_footer),
                     topSpacing = 0.dp,
                 ) {
                     SettingsRow(
@@ -185,7 +196,6 @@ fun AccountAndScrobblingScreen(
             } else {
                 SettingsGroup(
                     header = stringResource(R.string.scrobbling),
-                    footer = stringResource(R.string.scrobbling_paused_footer),
                     topSpacing = 0.dp,
                 ) {
                     SettingsRow(
@@ -206,17 +216,34 @@ fun AccountAndScrobblingScreen(
         var passwordInput by remember { mutableStateOf("") }
         var lastfmError by remember { mutableStateOf<String?>(null) }
         var lastfmLoading by remember { mutableStateOf(false) }
-        AlertDialog(
+        Dialog(
             onDismissRequest = { if (!lastfmLoading) showLastfmLoginDialog = false },
-            title = { Text(stringResource(R.string.lastfm_login)) },
-            text = {
-                Column {
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            val shape = RoundedCornerShape(30.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 480.dp)
+                    .padding(horizontal = 24.dp)
+                    .clip(shape)
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.18f), shape)
+                    .liquidGlass(shape)
+                    .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f), shape)
+                    .padding(horizontal = 24.dp, vertical = 22.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.lastfm_login),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(bottom = 18.dp),
+                )
                     if (lastfmError != null) {
                         Text(
                             text = lastfmError!!,
                             color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(bottom = 8.dp),
+                            modifier = Modifier.padding(bottom = 10.dp),
                         )
                     }
                     OutlinedTextField(
@@ -225,6 +252,14 @@ fun AccountAndScrobblingScreen(
                         label = { Text(stringResource(R.string.username)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent,
+                            focusedBorderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.42f),
+                            unfocusedBorderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f),
+                            cursorColor = MaterialTheme.colorScheme.onSurface,
+                        ),
                     )
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
@@ -233,48 +268,59 @@ fun AccountAndScrobblingScreen(
                         label = { Text(stringResource(R.string.password)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent,
+                            focusedBorderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.42f),
+                            unfocusedBorderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f),
+                            cursorColor = MaterialTheme.colorScheme.onSurface,
+                        ),
                     )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        lastfmLoading = true
-                        lastfmError = null
-                        scope.launch {
-                            try {
-                                LastFM.initialize(
-                                    apiKey = AppSettings.lastfmApiKey.value,
-                                    secret = AppSettings.lastfmSecret.value,
-                                )
-                                LastFM.getMobileSession(usernameInput.trim(), passwordInput)
-                                    .onSuccess { auth ->
-                                        AppSettings.setLastfmSessionKey(auth.session.key)
-                                        AppSettings.setLastfmUsername(auth.session.name)
-                                        AppSettings.setLastfmEnabled(true)
-                                        AppSettings.setLastfmScrobbleEnabled(true)
-                                        showLastfmLoginDialog = false
-                                    }
-                                    .onFailure { e ->
-                                        lastfmError = e.message ?: context.getString(R.string.login_failed)
-                                    }
-                            } catch (e: Exception) {
-                                lastfmError = e.message ?: context.getString(R.string.login_failed)
-                            } finally {
-                                lastfmLoading = false
-                            }
-                        }
-                    },
-                    enabled = !lastfmLoading && usernameInput.isNotBlank() && passwordInput.isNotBlank(),
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+                    horizontalArrangement = Arrangement.End,
                 ) {
-                    Text(stringResource(if (lastfmLoading) R.string.signing_in else R.string.sign_in))
+                    TextButton(
+                        onClick = { showLastfmLoginDialog = false },
+                        enabled = !lastfmLoading,
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+                    ) { Text(stringResource(R.string.cancel)) }
+                    TextButton(
+                        onClick = {
+                            lastfmLoading = true
+                            lastfmError = null
+                            scope.launch {
+                                try {
+                                    LastFM.initialize(
+                                        apiKey = AppSettings.lastfmApiKey.value,
+                                        secret = AppSettings.lastfmSecret.value,
+                                    )
+                                    LastFM.getMobileSession(usernameInput.trim(), passwordInput)
+                                        .onSuccess { auth ->
+                                            AppSettings.setLastfmSessionKey(auth.session.key)
+                                            AppSettings.setLastfmUsername(auth.session.name)
+                                            AppSettings.setLastfmEnabled(true)
+                                            AppSettings.setLastfmScrobbleEnabled(true)
+                                            showLastfmLoginDialog = false
+                                        }
+                                        .onFailure { e ->
+                                            lastfmError = e.message ?: context.getString(R.string.login_failed)
+                                        }
+                                } catch (e: Exception) {
+                                    lastfmError = e.message ?: context.getString(R.string.login_failed)
+                                } finally {
+                                    lastfmLoading = false
+                                }
+                            }
+                        },
+                        enabled = !lastfmLoading && usernameInput.isNotBlank() && passwordInput.isNotBlank(),
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+                    ) {
+                        Text(stringResource(if (lastfmLoading) R.string.signing_in else R.string.sign_in))
+                    }
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { showLastfmLoginDialog = false }, enabled = !lastfmLoading) {
-                    Text(stringResource(R.string.cancel))
-                }
-            },
-        )
+            }
+        }
     }
 }

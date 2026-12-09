@@ -1,11 +1,11 @@
 # Automix removal and playback boundary
 
-Automix has been removed from Juni. This feature change is intentionally separate from standard crossfade.
+This page records removal of Automix's analysis and model-driven mixing pipeline from an earlier source baseline. The user-provided current ZIP has since reintroduced visual transition components named `AutoMix*` under `shared` and `sharedUi`; their presence means this page must not be read as saying every file or visual transition is gone. This build still retains the ordinary crossfade independently.
 
 ## Removed
 
-- Automix and performance controls from Settings and all locale strings.
-- The analysis status/detail UI, transition window marker, mix pulse and mix popup.
+- The analysis/model-driven Automix controls and pipeline are not present in this current source set.
+- Some visual cover-transition components and historical localized strings remain. They do not imply that the ONNX analysis engine or loop-mix renderer is included.
 - Track analysis scheduling and persistence, beat/downbeat tracking, vocal tracking, and analysis JNI.
 - ONNX Runtime, the Beat This and vocal separation models, and model keep rules.
 - LoopMix planning/session/renderer code, its native JNI/CMake target, and the Signalsmith-only vendor sources.
@@ -15,7 +15,7 @@ Automix has been removed from Juni. This feature change is intentionally separat
 
 - The regular crossfade duration setting and two-player handoff in `CrossfadeController`.
 - Equalizer, spatial audio, loudness normalization, queue handling, local lyrics, and the rest of playback.
-- The progress bar displays playback position and loading feedback. It has no transition marker or “Mixing” label.
+- Check the player code before describing current transition markers or labels; source revisions may reintroduce visual-only elements separately from audio analysis.
 
 ## System media controls
 

@@ -795,8 +795,6 @@
     <string name="scrobble_timing">Scrobble zamanlaması</string>
     <string name="scrobble_tracks">Parçaları scrobble et</string>
     <string name="scrobble_tracks_subtitle">Çalmaları Last.fm zaman çizelgenize kaydet</string>
-    <string name="scrobbling_footer">Dinlediklerini Last.fm ve ListenBrainz\'e scrobble et.</string>
-    <string name="scrobbling_paused_footer">Last.fm ve ListenBrainz bu sürüm için duraklatıldı ve daha sonra geri dönecek. Mevcut bağlantılar kayıtlı kalır.</string>
     <string name="search_this_folder">Bu klasörde ara</string>
     <string name="second_button">İkinci düğme</string>
     <string name="sharing_as">@%1$s olarak paylaşılıyor</string>

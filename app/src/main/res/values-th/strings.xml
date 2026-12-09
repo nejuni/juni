@@ -772,8 +772,6 @@
     <string name="scrobble_timing">จังหวะเวลาสโครบเบิล</string>
     <string name="scrobble_tracks">สโครบเบิลแทร็ก</string>
     <string name="scrobble_tracks_subtitle">บันทึกการเล่นลงไทม์ไลน์ Last.fm ของคุณ</string>
-    <string name="scrobbling_footer">สโครบเบิลสิ่งที่คุณฟังไปยัง Last.fm และ ListenBrainz</string>
-    <string name="scrobbling_paused_footer">Last.fm และ ListenBrainz ถูกหยุดไว้ชั่วคราวสำหรับเวอร์ชันนี้ และจะกลับมาในภายหลัง การเชื่อมต่อที่มีอยู่ยังคงถูกบันทึกไว้</string>
     <string name="search_this_folder">ค้นหาในโฟลเดอร์นี้</string>
     <string name="second_button">ปุ่มที่สอง</string>
     <string name="sharing_as">กำลังแชร์ในชื่อ @%1$s</string>

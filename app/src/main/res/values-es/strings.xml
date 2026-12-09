@@ -784,8 +784,6 @@
     <string name="scrobble_timing">Tiempos del scrobbling</string>
     <string name="scrobble_tracks">Registrar canciones</string>
     <string name="scrobble_tracks_subtitle">Registra las reproducciones en tu historial de Last.fm</string>
-    <string name="scrobbling_footer">Registra tus reproducciones en Last.fm y ListenBrainz.</string>
-    <string name="scrobbling_paused_footer">Last.fm y ListenBrainz están pausados en esta versión y volverán más adelante. Las conexiones existentes seguirán guardadas.</string>
     <string name="search_this_folder">Buscar en esta carpeta</string>
     <string name="second_button">Segundo botón</string>
     <string name="sharing_as">Compartiendo como @%1$s</string>

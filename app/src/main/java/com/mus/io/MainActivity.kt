@@ -182,6 +182,7 @@ import com.nejuni.juni.ui.components.FLOATING_BAR_MAX_WIDTH
 import com.nejuni.juni.ui.components.FloatingBottomBar
 import com.nejuni.juni.ui.components.GlassNavBar
 import com.nejuni.juni.ui.components.floatingtabbar.rememberFloatingTabBarScrollConnection
+import com.nejuni.juni.ui.components.floatingtabbar.FloatingTabBarInlineBehavior
 import com.nejuni.juni.ui.components.FrostedTopBar
 import com.nejuni.juni.ui.components.LocalAppBackdrop
 import com.nejuni.juni.ui.components.LocalLiquidGlassEnabled
@@ -488,7 +489,14 @@ private fun juniApp(
     // What folds [GlassNavBar] between its expanded and inline shapes. Held here
     // rather than inside the bar because the page's scroll is what drives it,
     // and the page is a sibling of the bar rather than a child.
-    val navBarScroll = rememberFloatingTabBarScrollConnection()
+    val collapseBottomDockOnScroll by AppSettings.collapseBottomDockOnScroll.collectAsStateWithLifecycle()
+    val navBarScroll = rememberFloatingTabBarScrollConnection(
+        inlineBehavior = if (collapseBottomDockOnScroll) {
+            FloatingTabBarInlineBehavior.OnScrollDown
+        } else {
+            FloatingTabBarInlineBehavior.Never
+        },
+    )
     var selectedTab by rememberSaveable { mutableIntStateOf(TAB_LIBRARY) }
     /**
      * Whether the player's sheet is up. The player is always a full-screen

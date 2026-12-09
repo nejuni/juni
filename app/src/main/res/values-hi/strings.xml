@@ -774,8 +774,6 @@
     <string name="scrobble_timing">स्क्रॉबल टाइमिंग</string>
     <string name="scrobble_tracks">ट्रैक स्क्रॉबल करें</string>
     <string name="scrobble_tracks_subtitle">अपनी Last.fm टाइमलाइन पर प्ले लॉग करें</string>
-    <string name="scrobbling_footer">अपनी सुनी चीज़ों को Last.fm और ListenBrainz पर स्क्रॉबल करें।</string>
-    <string name="scrobbling_paused_footer">इस रिलीज़ के लिए Last.fm और ListenBrainz को रोक दिया गया है और वे बाद में वापस आएंगे। मौजूदा कनेक्शन सेव रहेंगे।</string>
     <string name="search_this_folder">इस फ़ोल्डर में खोजें</string>
     <string name="second_button">दूसरा बटन</string>
     <string name="sharing_as">@%1$s के रूप में शेयर हो रहा है</string>

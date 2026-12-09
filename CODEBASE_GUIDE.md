@@ -15,12 +15,14 @@ This is the current map for future maintenance. Update this file and the relevan
 ## Important current behavior
 
 - App label: Juni. Production application ID: `com.nejuni.juni`; dev variant uses `com.nejuni.juni.dev`.
-- The Android manifest removes `INTERNET` and `ACCESS_NETWORK_STATE` from the merged manifest. Library access and playback are local; folder access uses Android's Storage Access Framework. Embedded lyrics are read from local media.
+- The manifest requests `INTERNET` for optional Last.fm scrobbling and online lyric features. Local playback and embedded metadata remain on-device. The phone library scan queries Android MediaStore after checking `READ_MEDIA_AUDIO` (Android 13+) or `READ_EXTERNAL_STORAGE` (older versions); the selected local folder filters those indexed rows rather than recursively reading a SAF tree.
 - The queue uses bounded preparation and batched edits to avoid eagerly creating work for every queued item.
 - Settings can export the library as an M3U playlist. M3U entries may contain device-specific URIs/paths; portability depends on the player receiving the same storage access.
-- Last.fm, online lyric lookup, translation/romanization, and remote Replay enrichment are not part of the offline app. The regular crossfade is retained; Automix, its settings, analysis pipeline, ONNX models, and loop-mix DSP were removed. The player progress bar shows only playback progress/loading; it no longer carries Automix markers or a “Mixing” caption. `PlaybackService.SessionPlayer` publishes queue-item metadata to Android system controls and ignores extractor-updated aggregate metadata so embedded lyric tags cannot become an OEM lyrics panel; in-app lyrics are still read directly from the audio URI.
+- Last.fm sign-in and scrobbling, online lyric lookup, lyric translation/romanization, and remote Replay enrichment are present in this source and can use the network. The ordinary crossfade is retained; review the actual player/settings sources before assuming Automix-related files are absent, because the current ZIP includes additional player visuals. The player progress bar's behavior is owned by the player UI. `PlaybackService.SessionPlayer` publishes queue-item metadata to Android system controls and ignores extractor-updated aggregate metadata so embedded lyric tags cannot become an OEM lyrics panel; in-app lyrics are still read directly from the audio URI.
+- The bottom navigation dock stays expanded while scrolling by default. `AppSettings.collapseBottomDockOnScroll` controls the optional collapse behavior; update its preference, `MainActivity`, settings row, and migration docs together if changing it.
+- The local library's absent cached snapshot is represented as `null`, distinct from a cached empty list, so the first visit proceeds to MediaStore. See [latest source and requested fixes](docs/08-latest-source-and-requested-fixes.md).
 - Settings > Miscellaneous > Share startup trace exports launch/playback milestones and the last uncaught exception stack trace. `StartupTrace` retains the crash report across process restarts and includes it in the next export, which helps diagnose playback-start failures even though a crashed process cannot open Settings.
-- CI release tags use `vMAJOR.MINOR.PATCH`; the workflow derives the Settings version and Android version code. See `docs/01-repository-build-and-release.md` before changing this logic.
+- CI release tags use `vMAJOR.MINOR.PATCH`; the workflow derives the Settings version and Android version code. It uploads arm64-v8a, armeabi-v7a, and universal APKs as three separate unzipped artifacts. See `docs/01-repository-build-and-release.md` before changing this logic.
 
 ## Build and package
 
@@ -52,3 +54,4 @@ Debug builds both dev and prod flavors. Release artifacts land under `app/build/
 - [Performance and queue](docs/05-performance-and-queue.md)
 - [Offline media and privacy](docs/06-offline-media-and-privacy.md)
 - [Automix removal and crossfade](docs/07-automix-removal.md)
+- [Latest source and requested fixes](docs/08-latest-source-and-requested-fixes.md)

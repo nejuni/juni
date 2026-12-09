@@ -41,7 +41,10 @@ object LocalMediaRepository {
 
     val scanProgress = kotlinx.coroutines.flow.MutableStateFlow(ScanProgress())
 
-    fun cachedLocalMusic(context: Context): List<Song> = emptyList()
+    // No persisted startup snapshot is maintained by this build. Returning an
+    // empty non-null list made callers treat "not cached" as "library is
+    // empty" and skip the first MediaStore query entirely.
+    fun cachedLocalMusic(context: Context): List<Song>? = null
 
     fun lastScanAt(context: Context): Long = 0L
 
@@ -73,18 +76,7 @@ object LocalMediaRepository {
         }
     }
 
-    /**
-     * Retrieves all songs in the `Music/BitChord` directory, combining app downloads
-     * with any local audio files present in that folder.
-     *
-     * The download record is the better source for a title and a credit — it
-     * holds what the catalogue row said, not what a scanner guessed off a
-     * filename — but it only started carrying the album at all recently, and
-     * an album page's rows never name their own release. So whatever the media
-     * scanner read off each file is collected alongside and used to fill the
-     * gaps, which is what keeps the Albums tab from being empty for everything
-     * downloaded before that field existed.
-     */
+    /** Returns extra app-managed downloads, if this source has any. */
     suspend fun getDownloadedSongs(context: Context): List<Song> = emptyList()
 
     private class ScannedTags(
@@ -130,14 +122,13 @@ object LocalMediaRepository {
         val filterNonMusic = AppSettings.filterNonMusicAudio.value
         val selection = if (filterNonMusic) {
             buildString {
-                append("${MediaStore.Audio.Media.IS_MUSIC} != 0")
                 // A duration of 0 or NULL is the scanner failing to read one,
                 // not a short clip — fragmented MP4 (how ALAC downloads often
                 // come) reads as 0, high-rate DSD as NULL — so it is let
                 // through to the extension and path checks rather than
                 // dropped as too short.
                 append(
-                    " AND (${MediaStore.Audio.Media.DURATION} >= ?" +
+                    "(${MediaStore.Audio.Media.DURATION} >= ?" +
                         " OR ${MediaStore.Audio.Media.DURATION} <= 0" +
                         " OR ${MediaStore.Audio.Media.DURATION} IS NULL)",
                 )
@@ -149,7 +140,7 @@ object LocalMediaRepository {
                 }
             }
         } else {
-            "${MediaStore.Audio.Media.IS_MUSIC} != 0"
+            null
         }
         val selectionArgs = if (filterNonMusic) {
             arrayOf(MIN_LOCAL_MUSIC_DURATION_MS.toString())

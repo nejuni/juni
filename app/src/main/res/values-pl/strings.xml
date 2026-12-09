@@ -770,8 +770,6 @@
     <string name="scrobble_timing">Czasowanie scrobblingu</string>
     <string name="scrobble_tracks">Scrobbluj utwory</string>
     <string name="scrobble_tracks_subtitle">Zapisuj odtworzenia na swojej osi czasu Last.fm</string>
-    <string name="scrobbling_footer">Scrobbluj to, czego słuchasz, do Last.fm i ListenBrainz.</string>
-    <string name="scrobbling_paused_footer">Last.fm i ListenBrainz są wstrzymane w tej wersji i powrócą później. Istniejące połączenia pozostają zapisane.</string>
     <string name="search_this_folder">Przeszukaj ten folder</string>
     <string name="second_button">Drugi przycisk</string>
     <string name="sharing_as">Udostępnianie jako @%1$s</string>

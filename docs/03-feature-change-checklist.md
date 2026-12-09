@@ -13,10 +13,10 @@ Before coding, identify the feature's entry point, state owner, persistence, pla
 
 ## Removing a feature
 
-Remove its visible routes/actions, state flows, host methods, jobs/services, persistence writers/readers, obsolete preference keys, dependencies, manifest permissions, CI secrets, tests that only cover removed behavior, and docs. Search both feature names and endpoints afterward. Retain shared parsers/models only when another supported local feature still calls them. Automix-specific analysis, ONNX runtime/models, native loop rendering, settings, markers, and translations are removed; ordinary crossfade remains.
+Remove its visible routes/actions, state flows, host methods, jobs/services, persistence writers/readers, obsolete preference keys, dependencies, manifest permissions, CI secrets, tests that only cover removed behavior, and docs. Search both feature names and endpoints afterward. Retain shared parsers/models only when another supported feature still calls them. Verify what is present in the active ZIP baseline before assuming an earlier removal still applies.
 
 ## Offline boundary
 
-The Android manifest removes `INTERNET` and `ACCESS_NETWORK_STATE`; do not re-add a network feature without revisiting product scope and permission documentation. A dependency alone does not prove runtime use, but dead network clients and URL-hosting libraries should be removed when no supported local feature needs them.
+This source requests `INTERNET` for optional Last.fm and online lyrics capabilities. A dependency alone does not prove runtime use, but inspect the active providers and settings before changing the permission. Update the privacy notes and visible feature controls together when network behavior changes.
 
 For each substantive change, update `CODEBASE_GUIDE.md` and the relevant page in `docs/`. Keep this checklist current if the architecture or release process changes.

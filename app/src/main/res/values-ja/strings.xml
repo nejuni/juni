@@ -751,8 +751,6 @@
     <string name="scrobble_timing">スクロブルのタイミング</string>
     <string name="scrobble_tracks">トラックをスクロブル</string>
     <string name="scrobble_tracks_subtitle">再生をLast.fmのタイムラインに記録します</string>
-    <string name="scrobbling_footer">再生した曲をLast.fmとListenBrainzにスクロブルします。</string>
-    <string name="scrobbling_paused_footer">Last.fmとListenBrainzは今回のリリースでは一時停止しており、後日再開されます。既存の連携は保存されたままです。</string>
     <string name="search_this_folder">このフォルダ内を検索</string>
     <string name="second_button">2つ目のボタン</string>
     <string name="sharing_as">@%1$sとして共有中</string>

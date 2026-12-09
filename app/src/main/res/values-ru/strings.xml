@@ -806,8 +806,6 @@
     <string name="scrobble_timing">Время скробблинга</string>
     <string name="scrobble_tracks">Скробблить треки</string>
     <string name="scrobble_tracks_subtitle">Записывать прослушивания в вашу ленту Last.fm</string>
-    <string name="scrobbling_footer">Отправляйте свои прослушивания в Last.fm и ListenBrainz.</string>
-    <string name="scrobbling_paused_footer">Last.fm и ListenBrainz приостановлены для этого релиза и вернутся позже. Существующие подключения остаются сохранёнными.</string>
     <string name="search_this_folder">Искать в этой папке</string>
     <string name="second_button">Вторая кнопка</string>
     <string name="sharing_as">Публикация от имени @%1$s</string>

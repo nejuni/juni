@@ -801,8 +801,6 @@
     <string name="scrobble_timing">Tempistica scrobble</string>
     <string name="scrobble_tracks">Registra i brani (scrobble)</string>
     <string name="scrobble_tracks_subtitle">Registra gli ascolti nella tua timeline Last.fm</string>
-    <string name="scrobbling_footer">Registra i tuoi ascolti su Last.fm e ListenBrainz.</string>
-    <string name="scrobbling_paused_footer">Last.fm e ListenBrainz sono in pausa per questa versione e torneranno più avanti. Le connessioni esistenti restano salvate.</string>
     <string name="search_this_folder">Cerca in questa cartella</string>
     <string name="second_button">Secondo pulsante</string>
     <string name="sharing_as">Condivisione come @%1$s</string>

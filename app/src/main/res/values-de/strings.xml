@@ -774,8 +774,6 @@
     <string name="scrobble_timing">Scrobble-Zeitpunkt</string>
     <string name="scrobble_tracks">Titel scrobbeln</string>
     <string name="scrobble_tracks_subtitle">Zeichnet Wiedergaben in deiner Last.fm-Timeline auf</string>
-    <string name="scrobbling_footer">Scrobble deine Wiedergaben zu Last.fm und ListenBrainz.</string>
-    <string name="scrobbling_paused_footer">Last.fm und ListenBrainz sind für diese Version pausiert und kehren später zurück. Bestehende Verbindungen bleiben gespeichert.</string>
     <string name="search_this_folder">Diesen Ordner durchsuchen</string>
     <string name="second_button">Zweite Schaltfläche</string>
     <string name="sharing_as">Teilen als @%1$s</string>

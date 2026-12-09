@@ -1,9 +1,7 @@
 
 # Juni
 
-Juni is an offline music player for Android. It plays the music that is already on your phone, and reads the song details, cover art and lyrics saved inside your files.
-
-Juni does not ask for internet or network permissions.
+Juni is an Android music player for music stored on your device. It reads song details, cover art and embedded lyrics from audio files. Local playback works offline. Optional Last.fm scrobbling, online lyric lookup, and lyric translation/romanization use network access; the app requests Internet permission for those features.
 
 It is a community fork of BitChord, which means it is built on top of that project. The original authors keep the credit for their code. Sharavan Kumar maintains the changes and additions made in Juni.
 
@@ -21,7 +19,7 @@ It is a community fork of BitChord, which means it is built on top of that proje
 
 Playing music, scanning your library, showing lyrics saved in your files and keeping your listening stats all work without internet.
 
-The offline app does not include online streaming, online lyric search, translation or romanization (writing lyrics in English letters), Canvas or Last.fm.
+Juni does not stream music from a cloud bucket in this source. Last.fm scrobbling and online lyric providers are available as optional network features; embedded lyrics and local playback remain available offline.
 
 ## App details
 

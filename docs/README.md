@@ -11,3 +11,4 @@ For every substantive change, update `CODEBASE_GUIDE.md` plus the applicable gui
 - [Performance and queue](05-performance-and-queue.md)
 - [Offline media and privacy](06-offline-media-and-privacy.md)
 - [Automix removal and crossfade](07-automix-removal.md)
+- [Latest source and requested fixes](08-latest-source-and-requested-fixes.md)

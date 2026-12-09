@@ -9,7 +9,7 @@
 
 ## Local library path
 
-The app obtains audio using SAF document-tree grants and scans granted trees recursively; MediaStore is a fallback/index source. The scanner persists media metadata and artwork/thumbnail data in the app's local library cache/database. A grant is scoped to a storage tree and can be revoked by Android or disappear after uninstall. Scanner changes should preserve `content://` access and handle providers that paginate or return delayed metadata.
+The Android phone build checks for `READ_MEDIA_AUDIO` on Android 13+ or `READ_EXTERNAL_STORAGE` on older Android, then queries `MediaStore.Audio.Media` on `Dispatchers.IO`. A selected folder URI is converted to a filesystem path and filters MediaStore rows; this source does not recursively enumerate that SAF tree. Android's media index therefore determines which local files are discoverable. The initial cached snapshot is nullable: `null` means query MediaStore, while an empty list means a real cached empty result. Keep that distinction when adding cache persistence. A granted folder can filter results but does not independently make unindexed provider files appear.
 
 ## Playback and queue
 
@@ -19,7 +19,7 @@ The queue uses a small preparation window and incremental batched additions. Fol
 
 ## Lyrics, stats, and export
 
-Embedded tags are read from local files by the app's lyrics adapter; the shared player renders lines and supports local lyric sharing/offset controls. There is no online provider lookup in the offline UI path. Listening stats are stored locally and feed Replay. M3U export is implemented in `app/src/main/java/com/mus/io/data/M3uExporter.kt` and surfaced from settings.
+Embedded tags are read from local files by the app's lyrics adapter; online lyric providers and translation/romanization are also present and may use network access. Last.fm sign-in/scrobbling and its retry outbox are under `app/src/main/java/com/mus/io/data/scrobbling/`. Listening stats are stored locally and feed Replay. M3U export is implemented in `app/src/main/java/com/mus/io/data/M3uExporter.kt` and surfaced from settings.
 
 ## Settings and migrations
 
@@ -29,6 +29,6 @@ For exact build/permission details, see `01-repository-build-and-release.md` and
 
 ## Crossfade and removed Automix
 
-Playback keeps the ordinary user-selected crossfade in `app/src/main/java/com/mus/io/playback/CrossfadeController.kt`. Automix was removed: there is no beat/vocal analysis, analysis database, ONNX runtime/model asset, loop-mix renderer, Automix settings UI, or analysis status UI. Removing Automix does not disable regular crossfade.
+Playback keeps ordinary crossfade in `app/src/main/java/com/mus/io/playback/CrossfadeController.kt`. Check this source ZIP's player and native directories before removing or documenting Automix-related files; the latest source has additional player/visual components beyond the earlier offline-only codebase.
 
 The Android media session publishes the track's normal metadata. Do not publish lyric lines through `MediaMetadata.subtitle`; lyric display remains an in-app surface.

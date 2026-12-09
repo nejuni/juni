@@ -750,8 +750,6 @@
     <string name="scrobble_timing">Scrobble 時機</string>
     <string name="scrobble_tracks">Scrobble 曲目</string>
     <string name="scrobble_tracks_subtitle">將播放記錄同步到你的 Last.fm 時間線</string>
-    <string name="scrobbling_footer">將你的收聽記錄 Scrobble 到 Last.fm 和 ListenBrainz。</string>
-    <string name="scrobbling_paused_footer">Last.fm 和 ListenBrainz 在此版本中已暫停，稍後會恢復。已有的連線仍會保留。</string>
     <string name="search_this_folder">搜尋此資料夾</string>
     <string name="second_button">第二個按鈕</string>
     <string name="sharing_as">以 @%1$s 身份分享</string>

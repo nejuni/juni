@@ -751,8 +751,6 @@
     <string name="scrobble_timing">Waktu scrobble</string>
     <string name="scrobble_tracks">Scrobble trek</string>
     <string name="scrobble_tracks_subtitle">Catat putaran ke linimasa Last.fm Anda</string>
-    <string name="scrobbling_footer">Scrobble apa yang Anda dengarkan ke Last.fm dan ListenBrainz.</string>
-    <string name="scrobbling_paused_footer">Last.fm dan ListenBrainz dijeda untuk rilisan ini dan akan kembali nanti. Koneksi yang ada tetap tersimpan.</string>
     <string name="search_this_folder">Cari di folder ini</string>
     <string name="second_button">Tombol kedua</string>
     <string name="sharing_as">Berbagi sebagai @%1$s</string>

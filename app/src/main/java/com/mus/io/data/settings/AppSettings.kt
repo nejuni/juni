@@ -278,6 +278,9 @@ object AppSettings {
     /** Swiping a song row plays it next instead of adding it to the end of the queue. */
     val swipeToPlayNext = MutableStateFlow(false)
 
+    /** Collapse the glass navigation dock to its compact form while scrolling. */
+    val collapseBottomDockOnScroll = MutableStateFlow(false)
+
 
 
     /** Drops haze blur (status bar, mini player, bottom fade, lyrics focus) for a solid-fill look. */
@@ -519,6 +522,7 @@ object AppSettings {
         hideSongStatus.value = prefs.getBoolean(KEY_HIDE_SONG_STATUS, false)
         showQueueHistory.value = prefs.getBoolean(KEY_SHOW_QUEUE_HISTORY, false)
         swipeToPlayNext.value = prefs.getBoolean(KEY_SWIPE_TO_PLAY_NEXT, false)
+        collapseBottomDockOnScroll.value = prefs.getBoolean(KEY_COLLAPSE_BOTTOM_DOCK_ON_SCROLL, false)
         lyricsBlur.value = prefs.getBoolean(KEY_LYRICS_BLUR, true)
         animatedCanvas.value = prefs.getBoolean(KEY_ANIMATED_CANVAS, true)
         canvasOverCellular.value = prefs.getBoolean(KEY_CANVAS_OVER_CELLULAR, false)
@@ -799,6 +803,11 @@ object AppSettings {
     fun setSwipeToPlayNext(value: Boolean) {
         swipeToPlayNext.value = value
         prefs.edit().putBoolean(KEY_SWIPE_TO_PLAY_NEXT, value).apply()
+    }
+
+    fun setCollapseBottomDockOnScroll(value: Boolean) {
+        collapseBottomDockOnScroll.value = value
+        prefs.edit().putBoolean(KEY_COLLAPSE_BOTTOM_DOCK_ON_SCROLL, value).apply()
     }
 
     fun setDisableBlendEffects(value: Boolean) {
@@ -1138,6 +1147,7 @@ object AppSettings {
     private const val KEY_HIDE_SONG_STATUS = "hide_song_status"
     private const val KEY_SHOW_QUEUE_HISTORY = "show_queue_history"
     private const val KEY_SWIPE_TO_PLAY_NEXT = "swipe_to_play_next"
+    private const val KEY_COLLAPSE_BOTTOM_DOCK_ON_SCROLL = "collapse_bottom_dock_on_scroll"
     private const val KEY_REDUCE_BLUR = "reduce_dynamic_blur"
     private const val KEY_DISABLE_BLEND_EFFECTS = "disable_blend_effects"
     private const val KEY_LIQUID_GLASS = "liquid_glass"

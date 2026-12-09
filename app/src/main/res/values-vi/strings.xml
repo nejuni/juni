@@ -785,8 +785,6 @@
     <string name="scrobble_timing">Thời điểm scrobble</string>
     <string name="scrobble_tracks">Scrobble các bản nhạc</string>
     <string name="scrobble_tracks_subtitle">Ghi lại lượt phát vào dòng thời gian Last.fm của bạn</string>
-    <string name="scrobbling_footer">Scrobble các lượt nghe của bạn lên Last.fm và ListenBrainz.</string>
-    <string name="scrobbling_paused_footer">Last.fm và ListenBrainz tạm dừng trong bản phát hành này và sẽ trở lại sau. Các kết nối hiện tại vẫn được lưu.</string>
     <string name="search_this_folder">Tìm kiếm thư mục này</string>
     <string name="second_button">Nút thứ hai</string>
     <string name="sharing_as">Đang chia sẻ dưới tên @%1$s</string>

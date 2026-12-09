@@ -279,6 +279,7 @@ fun SettingsScreen(
     val hideSongStatus by AppSettings.hideSongStatus.collectAsStateWithLifecycle()
     val showQueueHistory by AppSettings.showQueueHistory.collectAsStateWithLifecycle()
     val swipeToPlayNext by AppSettings.swipeToPlayNext.collectAsStateWithLifecycle()
+    val collapseBottomDockOnScroll by AppSettings.collapseBottomDockOnScroll.collectAsStateWithLifecycle()
     val filterNonMusicAudio by AppSettings.filterNonMusicAudio.collectAsStateWithLifecycle()
     val localMusicFolderUri by AppSettings.localMusicFolderUri.collectAsStateWithLifecycle()
     val glassLevel by AppSettings.glassLevel.collectAsStateWithLifecycle()
@@ -696,6 +697,21 @@ fun SettingsScreen(
 
 
         if (shows(SettingsCategory.APPEARANCE)) SearchableSettingsGroup(search, header = stringResource(R.string.appearance)) {
+            val collapseDockTitle = "Collapse bottom dock while scrolling"
+            row(collapseDockTitle, "bottom tabs", "navigation", "scroll", "dock") {
+                SettingsRow(
+                    icon = SfIcons.MotionPhotosOff,
+                    title = collapseDockTitle,
+                    subtitle = "Keep the songs, albums, and other tabs expanded while scrolling",
+                    trailing = {
+                        LiquidSwitch(
+                            checked = collapseBottomDockOnScroll,
+                            onCheckedChange = AppSettings::setCollapseBottomDockOnScroll,
+                        )
+                    },
+                    onClick = { AppSettings.setCollapseBottomDockOnScroll(!collapseBottomDockOnScroll) },
+                )
+            }
             val themeTitle = stringResource(R.string.theme)
             row(themeTitle, "pure liquid", "dark mode", "light mode") {
                 SettingsRow(

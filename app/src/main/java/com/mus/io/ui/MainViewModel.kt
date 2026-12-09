@@ -40,9 +40,8 @@ import kotlinx.coroutines.launch
 /**
  * State behind the app's pages.
  *
- * This build plays the device's own files and nothing else, so everything here
- * reads either the device (its folders and the playlists kept on it) or a
- * service that does — there is no account, no catalogue and no remote page.
+ * Coordinates local-device pages and the app's broader music experience. Local
+ * library state is handled separately from account-backed and remote content.
  */
 class MainViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -77,7 +76,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // ---- Pages on the device -------------------------------------------------
+    // ---- Local and offline pages --------------------------------------------
 
     /**
      * The pages pushed over the tab — a device folder, an album or artist

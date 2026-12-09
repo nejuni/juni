@@ -870,8 +870,6 @@
     <string name="scrobble_timing">스크로블 타이밍</string>
     <string name="scrobble_tracks">음악 스크로블</string>
     <string name="scrobble_tracks_subtitle">Last.fm 타임라인에 재생한 음악을 기록합니다</string>
-    <string name="scrobbling_footer">Last.fm 및 ListenBrainz에 재생 기록을 스크로블합니다.</string>
-    <string name="scrobbling_paused_footer">이 버전에서는 Last.fm 및 ListenBrainz 연동이 잠시 중단되며 나중에 다시 지원할 예정입니다. 기존 연결은 유지됩니다.</string>
     <string name="search_this_folder">이 폴더 검색</string>
     <string name="second_button">두 번째 버튼</string>
     <string name="sharing_as">@%1$s 계정으로 공유</string>
