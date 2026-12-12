@@ -1,5 +1,13 @@
 package com.nejuni.juni.ui.screens
 
+import com.nejuni.juni.ui.theme.ThemePreset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.AnimatedVisibility
 import com.nejuni.juni.ui.icons.SfIcons
 import android.content.Context
 import androidx.annotation.StringRes
@@ -254,7 +262,7 @@ fun SettingsScreen(
     val lastfmEnabled by AppSettings.lastfmEnabled.collectAsStateWithLifecycle()
     val lastfmUsername by AppSettings.lastfmUsername.collectAsStateWithLifecycle()
     val syncedLyrics by AppSettings.syncedLyrics.collectAsStateWithLifecycle()
-    val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
+    val themePreset by AppSettings.themePreset.collectAsStateWithLifecycle()
     val sessionId by AppSettings.audioSessionId.collectAsStateWithLifecycle()
     val outputPcmMode by AppSettings.outputPcmMode.collectAsStateWithLifecycle()
     val preferUsbDac by AppSettings.preferUsbDac.collectAsStateWithLifecycle()
@@ -709,19 +717,112 @@ fun SettingsScreen(
                 )
             }
             val themeTitle = stringResource(R.string.theme)
-            row(themeTitle, "pure liquid", "dark mode", "light mode") {
+            row(
+                themeTitle,
+                "pure liquid", "dark mode", "light mode", "gruvbox", "catppuccin", "dracula", "one dark",
+                "rose pine", "solarized", "tokyo night", "kanagawa", "frosty", "black", "white", "color",
+            ) {
+                var themeExpanded by rememberSaveable { mutableStateOf(false) }
+                val chevronRotation by animateFloatAsState(
+                    targetValue = if (themeExpanded) 180f else 0f,
+                    animationSpec = tween(220),
+                    label = "themeChevron",
+                )
                 SettingsRow(
-                    icon = Icons.Rounded.Brightness4,
+                    icon = Icons.Rounded.Palette,
                     title = themeTitle,
-                    subtitle = "Pure Liquid Glass",
-                    badge = "Pure Liquid",
+                    onClick = { themeExpanded = !themeExpanded },
+                    trailing = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(12.dp)
+                                    .clip(CircleShape)
+                                    .background(themePreset.dot),
+                            )
+                            Text(
+                                themePreset.label,
+                                color = PureLiquidTokens.fg4(glassConfig.dark),
+                                fontSize = 15.sp,
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.ExpandMore,
+                                contentDescription = null,
+                                tint = PureLiquidTokens.fg4(glassConfig.dark),
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .graphicsLayer { rotationZ = chevronRotation },
+                            )
+                        }
+                    },
                 )
-                SegmentedControl(
-                    options = ThemeMode.entries.map { it.localizedLabel() },
-                    selectedIndex = ThemeMode.entries.indexOf(theme),
-                    onSelect = { AppSettings.setThemeMode(ThemeMode.entries[it]) },
-                    modifier = Modifier.padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
-                )
+                AnimatedVisibility(
+                    visible = themeExpanded,
+                    enter = expandVertically(tween(240)) + fadeIn(tween(200)),
+                    exit = shrinkVertically(tween(200)) + fadeOut(tween(140)),
+                ) {
+                    FlowRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = ROW_INSET, end = ROW_INSET, top = 4.dp, bottom = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ThemePreset.entries.forEach { preset ->
+                            val selected = preset == themePreset
+                            // Each pill is tinted by its own accent, so the list reads as a
+                            // swatch card while the current selection stays obvious.
+                            val tint = PureLiquidTokens.accent(glassConfig.dark)
+                            Row(
+                                modifier = Modifier
+                                    .clip(PureLiquidTokens.pillShape)
+                                    .background(
+                                        if (selected) {
+                                            PureLiquidTokens.pillBg(tint, active = true, config = glassConfig)
+                                        } else {
+                                            PureLiquidTokens.fg(glassConfig.dark)
+                                                .copy(alpha = if (glassConfig.dark) 0.08f else 0.06f)
+                                        },
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (selected) {
+                                            PureLiquidTokens.pillBorder(tint, active = true, config = glassConfig)
+                                        } else {
+                                            PureLiquidTokens.fg(glassConfig.dark)
+                                                .copy(alpha = if (glassConfig.dark) 0.14f else 0.12f)
+                                        },
+                                        PureLiquidTokens.pillShape,
+                                    )
+                                    .clickable { AppSettings.setThemePreset(preset) }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(12.dp)
+                                        .clip(CircleShape)
+                                        .background(preset.dot),
+                                )
+                                Text(
+                                    preset.label,
+                                    color = if (selected) {
+                                        PureLiquidTokens.pillText(tint, active = true, config = glassConfig)
+                                    } else {
+                                        PureLiquidTokens.fg(glassConfig.dark)
+                                    },
+                                    fontSize = 15.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
             }
             val glassPct = (glassLevel * 100f).roundToInt()
             row("Liquid Glass intensity", "glass", "opacity", "translucency", "intensity") {

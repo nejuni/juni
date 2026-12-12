@@ -2,13 +2,16 @@ package com.nejuni.juni.ui.theme
 
 import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.compose.ui.text.TextStyle
@@ -43,6 +46,36 @@ private val LightColors = lightColorScheme(
     outline = Color(0xFFD1D1D6),
 )
 
+/** A theme preset's colours as Material's scheme, so stock components follow the preset too. */
+private fun JuniPalette.toColorScheme(): ColorScheme {
+    val onAccent = if (accent.luminance() > 0.5f) Color.Black else Color.White
+    return if (dark) {
+        darkColorScheme(
+            primary = accent,
+            onPrimary = onAccent,
+            background = bg0,
+            onBackground = fg,
+            surface = bg0,
+            onSurface = fg,
+            surfaceVariant = bg1,
+            onSurfaceVariant = fg4,
+            outline = bg2,
+        )
+    } else {
+        lightColorScheme(
+            primary = accent,
+            onPrimary = onAccent,
+            background = bg0,
+            onBackground = fg,
+            surface = bg1,
+            onSurface = fg,
+            surfaceVariant = bg1,
+            onSurfaceVariant = fg4,
+            outline = bg2,
+        )
+    }
+}
+
 /*
  * Letter spacing measured off Apple Music's own screens: the spacing the
  * previous visual scale used; the system typeface now draws each style while
@@ -63,10 +96,18 @@ private val juniTypography = Typography(
 @Composable
 fun juniTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    palette: JuniPalette? = null,
     content: @Composable () -> Unit,
 ) {
+    val colors = remember(darkTheme, palette) {
+        if (palette == null) {
+            if (darkTheme) DarkColors else LightColors
+        } else {
+            palette.toColorScheme()
+        }
+    }
     MaterialTheme(
-        colorScheme = if (darkTheme) DarkColors else LightColors,
+        colorScheme = colors,
         typography = juniTypography,
         content = content,
     )

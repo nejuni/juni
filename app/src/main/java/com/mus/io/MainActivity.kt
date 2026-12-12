@@ -187,6 +187,7 @@ import com.nejuni.juni.ui.components.FrostedTopBar
 import com.nejuni.juni.ui.components.LocalAppBackdrop
 import com.nejuni.juni.ui.components.LocalLiquidGlassEnabled
 import com.nejuni.juni.ui.theme.JuniGlassConfig
+import com.nejuni.juni.ui.theme.JuniThemeState
 import com.nejuni.juni.ui.theme.LocalJuniGlassConfig
 import com.nejuni.juni.ui.components.backdrop.backdrops.LayerBackdrop
 import com.nejuni.juni.ui.components.backdrop.backdrops.layerBackdrop
@@ -307,7 +308,7 @@ class MainActivity : AppCompatActivity() {
         MusicLink.consume(intent)
         val isDirectAppLaunch = intent.action == Intent.ACTION_MAIN && intent.data == null
         setContent {
-            val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
+            val themePreset by AppSettings.themePreset.collectAsStateWithLifecycle()
             val liquidGlassEnabled by AppSettings.liquidGlass.collectAsStateWithLifecycle()
             val glassLevel by AppSettings.glassLevel.collectAsStateWithLifecycle()
             val pillColorStrength by AppSettings.pillColorStrength.collectAsStateWithLifecycle()
@@ -323,13 +324,13 @@ class MainActivity : AppCompatActivity() {
             LaunchedEffect(performanceRefreshRate, composeView) {
                 applyRefreshRatePreference(performanceRefreshRate, composeView)
             }
-            val darkTheme = when (theme) {
-                ThemeMode.SYSTEM -> isSystemInDarkTheme()
-                ThemeMode.LIGHT -> false
-                ThemeMode.DARK -> true
-            }
+            val darkTheme = themePreset.dark
+            // Ahead of everything below that reads the tokens; the glass config
+            // provided next changes with the preset and recomposes the tree.
+            remember(themePreset) { JuniThemeState.palette = themePreset.palette }
             val juniGlassConfig = remember(
                 darkTheme,
+                themePreset,
                 glassLevel,
                 pillColorStrength,
                 disableAllAnimations,
@@ -351,7 +352,7 @@ class MainActivity : AppCompatActivity() {
                     lowRamMode = lowRamMode,
                 )
             }
-            juniTheme(darkTheme = darkTheme) {
+            juniTheme(darkTheme = darkTheme, palette = themePreset.palette) {
                 // The glass surfaces sample this layer, and a layer records only
                 // what is drawn into it — which, for bit, is a page that
                 // paints no background of its own. Everywhere a page is not
