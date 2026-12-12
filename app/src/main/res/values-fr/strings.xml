@@ -494,12 +494,6 @@
     <string name="progressive_blur">Flou progressif</string>
     <string name="glass_performance">Meilleures performances du verre</string>
     <string name="remove_from_history">Retirer de l\'historique</string>
-    <string name="font">Police</string>
-    <string name="font_default">Par défaut</string>
-    <string name="font_legacy">Classique</string>
-    <string name="font_default_subtitle">SF Pro Display · Graisses d\'Apple Music</string>
-    <string name="font_legacy_subtitle">SF Pro Display · Graisses épaisses d\'origine</string>
-    <string name="font_footer">Classique rétablit la typographie plus épaisse et plus serrée que l\'app utilisait avant de s\'aligner sur Apple Music.</string>
     <string name="bit_perfect_output">Sortie bit-perfect</string>
     <string name="bit_perfect_bypassed_footer">La sortie bit-perfect est prête : les réglages grisés sont donc contournés et les versions Dolby Atmos ne sont pas demandées. Ils fonctionnent à nouveau quand le DAC est débranché ou que le mode est désactivé.</string>
     <string name="bit_perfect_sheet_warning">Envoie le morceau au DAC sans modification. L\'égaliseur, la normalisation du volume, le fondu enchaîné, la vitesse de lecture et le volume de bit sont contournés.</string>

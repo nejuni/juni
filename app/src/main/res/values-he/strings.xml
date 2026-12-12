@@ -494,12 +494,6 @@
     <string name="progressive_blur">טשטוש הדרגתי</string>
     <string name="glass_performance">ביצועים טובים יותר לזכוכית</string>
     <string name="remove_from_history">הסרה מההיסטוריה</string>
-    <string name="font">גופן</string>
-    <string name="font_default">ברירת מחדל</string>
-    <string name="font_legacy">קלאסי</string>
-    <string name="font_default_subtitle">SF Pro Display · משקלי Apple Music</string>
-    <string name="font_legacy_subtitle">SF Pro Display · המשקלים העבים המקוריים</string>
-    <string name="font_footer">האפשרות קלאסי מחזירה את הגופן העבה והצפוף יותר שהאפליקציה השתמשה בו לפני שהותאמה ל-Apple Music.</string>
     <string name="bit_perfect_output">פלט Bit-perfect</string>
     <string name="bit_perfect_bypassed_footer">פלט Bit-perfect מוכן, ולכן ההגדרות המעומעמות אינן פעילות ולא מתבקשות גרסאות Dolby Atmos. הן יפעלו שוב כשה-DAC ינותק או כשהמצב ייכבה.</string>
     <string name="bit_perfect_sheet_warning">שולח את הרצועה ל-DAC ללא שינוי. האקולייזר, נרמול העוצמה, ה-Crossfade, ה-מהירות ההשמעה ועוצמת הקול של bit אינם פעילים.</string>

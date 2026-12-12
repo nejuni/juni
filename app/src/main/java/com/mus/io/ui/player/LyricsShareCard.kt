@@ -88,7 +88,7 @@ internal suspend fun lyricsCardPainter(
     showLogo: Boolean = true,
     transparent: Boolean = false,
 ): LyricsCardPainter = withContext(Dispatchers.Default) {
-    val type = Fonts(context)
+    val type = Fonts()
     val cover = card.artworkUrl?.let { loadBitmap(context, it) }
     val layout = if (story) {
         layoutStory(context, type, card, cover, showLogo, transparent)
@@ -566,7 +566,7 @@ private fun fittestPlan(
 /**
  * The rows at one [size], set in the face the lyrics panel draws with.
  *
- * SF Pro Display Heavy with the panel's tight tracking and its line advance,
+ * The system's heavy sans-serif face with the panel's tight tracking and line advance,
  * carried over as the same ratios the panel's 34sp headline uses — so the card
  * reads as a still of that panel rather than as a different app quoting it.
  * Compose's tracking is absolute and `Paint`'s is a fraction of the size, hence
