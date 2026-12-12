@@ -7,18 +7,6 @@ import androidx.annotation.OptIn
 import androidx.compose.ui.ComposeUiFlags
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.media3.common.util.UnstableApi
-import coil3.ImageLoader
-import coil3.intercept.Interceptor
-import coil3.request.ErrorResult
-import coil3.request.ImageResult
-import coil3.PlatformContext
-import coil3.SingletonImageLoader
-import coil3.disk.DiskCache
-import coil3.disk.directory
-import coil3.memory.MemoryCache
-import coil3.request.allowHardware
-import coil3.request.crossfade
-import coil3.svg.SvgDecoder
 import com.nejuni.juni.data.DebugLog
 import com.nejuni.juni.data.StartupTrace
 import com.nejuni.juni.ui.player.AndroidPlayerHost
@@ -30,7 +18,7 @@ import com.nejuni.juni.data.settings.SearchHistory
 import com.nejuni.juni.data.stats.ListeningStats
 import kotlinx.coroutines.launch
 
-class JuniApplication : Application(), SingletonImageLoader.Factory {
+class JuniApplication : Application() {
 
 
     @OptIn(UnstableApi::class)
@@ -101,10 +89,8 @@ class JuniApplication : Application(), SingletonImageLoader.Factory {
         //
         // The song cache is gone, so there is nothing of its own to wipe.
         if (AppSettings.consumeVersionUpdate(BuildConfig.VERSION_CODE)) {
-            SingletonImageLoader.get(this).let { loader ->
-                loader.memoryCache?.clear()
-                loader.diskCache?.clear()
-            }
+            // Covers cached by earlier versions are no longer used.
+            cacheDir.resolve("image_cache").deleteRecursively()
         }
         StartupTrace.log("app", "version gate")
         ensureLauncherEntry()
@@ -133,64 +119,5 @@ class JuniApplication : Application(), SingletonImageLoader.Factory {
         }
     }
 
-    /**
-     * Artwork loading, which was previously left entirely on Coil's defaults.
-     *
-     * The defaults aren't unreasonable, but the disk cache is sized at 2% of
-     * free space — which on a full phone is the 10MB floor, a few screens of
-     * covers, and covers are exactly the thing worth still having tomorrow.
-     * Naming a directory alongside it keeps that cache somewhere identifiable
-     * rather than in the process's temp dir.
-     */
-    override fun newImageLoader(context: PlatformContext): ImageLoader =
-        ImageLoader.Builder(context)
-            // Images are switched off app-wide: every request (covers, artist
-            // pictures, avatars, widget art, palettes) fails before any fetch.
-            .components {
-                add(
-                    object : Interceptor {
-                        override suspend fun intercept(chain: Interceptor.Chain): ImageResult =
-                            ErrorResult(null, chain.request, UnsupportedOperationException("Images are disabled"))
-                    },
-                )
-                add(SvgDecoder.Factory())
-            }
-            .memoryCache {
-                MemoryCache.Builder()
-                    .maxSizePercent(context, 0.20)
-                    .build()
-            }
-            .diskCache {
-                DiskCache.Builder()
-                    .directory(cacheDir.resolve("image_cache"))
-                    .maxSizeBytes(100L * 1024 * 1024)
-                    .build()
-            }
-            // Covers arriving with a hard cut read as the list flickering as
-            // it scrolls; a short fade reads as them developing.
-            .crossfade(200)
-            .allowHardware(!emulatedGpu)
-            .build()
-
-    /**
-     * Whether graphics here go through an emulator's GL translator rather than
-     * a real GPU driver — see [newImageLoader].
-     *
-     * On BlueStacks (Android 9) uploading a hardware bitmap aborts the whole
-     * process: the renderer turns a cover into a texture, the translator
-     * answers GL_INVALID_ENUM, and hwui's own error check kills the app —
-     * `glGenTextures error! GL_INVALID_ENUM`, from RenderThread, each time the
-     * app came back to the foreground with a 640px cover to decode. Covers in
-     * ordinary bitmaps never take that path.
-     *
-     * Asked of the driver on disk rather than of build properties, because
-     * emulators spoof those — BlueStacks reports itself as a Qualcomm Galaxy
-     * S22. `libEGL_emulation` is the AOSP emulator's translator, which no
-     * phone ships.
-     */
-    private val emulatedGpu: Boolean by lazy {
-        listOf("/vendor/lib64", "/vendor/lib", "/system/lib64", "/system/lib")
-            .any { java.io.File("$it/egl/libEGL_emulation.so").exists() }
-    }
 
 }

@@ -66,7 +66,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.ColorUtils
-import coil3.compose.AsyncImage
 import com.nejuni.juni.R
 import com.nejuni.juni.data.model.CARD_ART_PX
 import com.nejuni.juni.data.model.HEADER_ART_PX

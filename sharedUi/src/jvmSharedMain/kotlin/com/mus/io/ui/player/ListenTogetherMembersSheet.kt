@@ -32,7 +32,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
 import com.nejuni.juni.sharedui.resources.*
 import com.nejuni.juni.data.listentogether.PartyMember
 import com.nejuni.juni.ui.haptics.Haptic

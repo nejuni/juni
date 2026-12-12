@@ -51,7 +51,6 @@ import com.nejuni.juni.ui.player.ThinSlider
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
 import com.nejuni.juni.data.model.LikeStatus
 import com.nejuni.juni.data.model.ROW_ART_PX
 import com.nejuni.juni.data.model.Song

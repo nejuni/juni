@@ -15,15 +15,9 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.os.SystemClock
 import android.util.LruCache
-import coil3.SingletonImageLoader
-import coil3.request.ImageRequest
-import coil3.request.SuccessResult
-import coil3.request.allowHardware
-import coil3.toBitmap
 import com.nejuni.juni.data.model.CARD_ART_PX
 import com.nejuni.juni.data.model.HEADER_ART_PX
 import com.nejuni.juni.data.model.NOTIFICATION_ART_PX
-import com.nejuni.juni.data.model.PLAYER_ART_MEMORY_CACHE_KEY_EXTRA
 import com.nejuni.juni.data.model.PLAYER_ART_PX
 import com.nejuni.juni.data.model.ROW_ART_PX
 import com.nejuni.juni.data.model.artworkAt
@@ -278,41 +272,8 @@ internal object MediaWidgetArt {
 
     // ---- artwork ----
 
-    private suspend fun loadArtwork(context: Context, url: String?, longestSidePx: Int): Bitmap? {
-        if (url.isNullOrBlank()) return null
-        val px = artPxFor(longestSidePx)
-        // Second choice, and only when the first misses: the size the media
-        // session itself asked for. A widget wider than [NOTIFICATION_ART_PX]
-        // lands on a rung above it, which is the right size to *draw* but not
-        // one this track is guaranteed to already have on disk — so with no
-        // network the correct size fails and the widget falls back to the
-        // gradient while the notification, the player and the lock screen are
-        // all showing the cover from cache. Asked for second rather than
-        // first because on a phone it is an upscale, and one worth avoiding
-        // whenever the better copy can actually be had.
-        val fallbackPx = NOTIFICATION_ART_PX.takeIf { it != px }
-        return load(context, url, px) ?: fallbackPx?.let { load(context, url, it) }
-    }
-
-    private suspend fun load(context: Context, url: String, px: Int): Bitmap? {
-        val request = ImageRequest.Builder(context)
-            // Through the app's own size ladder, so this shares a disk-cache
-            // entry with the rows, cards, headers and player already drawing the
-            // same cover instead of pulling a widget-sized copy of its own over
-            // the wire. Local artwork (content://…/albumart/…) carries no size
-            // hint and passes through untouched.
-            .data(url.artworkAt(px) ?: url)
-            .size(px)
-            .apply {
-                if (px == PLAYER_ART_PX) {
-                    memoryCacheKeyExtra(PLAYER_ART_MEMORY_CACHE_KEY_EXTRA, px.toString())
-                }
-            }
-            .allowHardware(false) // the blur below reads pixels
-            .build()
-        val result = runCatching { SingletonImageLoader.get(context).execute(request) }.getOrNull()
-        return (result as? SuccessResult)?.image?.toBitmap()
-    }
+    /** Images are switched off: widgets always draw their plain background. */
+    private fun loadArtwork(context: Context, url: String?, longestSidePx: Int): Bitmap? = null
 
     /**
      * The smallest size in the app's existing artwork ladder that still covers a

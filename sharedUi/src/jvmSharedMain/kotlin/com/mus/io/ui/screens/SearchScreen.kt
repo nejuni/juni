@@ -66,7 +66,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import coil3.compose.AsyncImage
 import com.nejuni.juni.data.model.BrowseType
 import com.nejuni.juni.data.model.ROW_ART_PX
 import com.nejuni.juni.data.model.artworkAt

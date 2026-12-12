@@ -30,20 +30,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
-import coil3.compose.LocalPlatformContext
 import com.nejuni.juni.ui.graphics.FADE_CURVE_STOPS
-import com.nejuni.juni.ui.graphics.forPixelAccess
 import com.nejuni.juni.ui.graphics.paletteSwatches
 import com.nejuni.juni.ui.graphics.smootherStep
-import com.nejuni.juni.ui.graphics.toImageBitmap
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nejuni.juni.ui.graphics.ColorUtils
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.SingletonImageLoader
-import coil3.PlatformContext
-import coil3.request.ImageRequest
-import coil3.request.SuccessResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -348,18 +341,8 @@ fun rememberArtworkColors(imageUrl: String?, canvasFrame: ImageBitmap? = null): 
 internal fun rememberArtworkColors(
     imageUrl: String?, canvasFrame: ImageBitmap?, seed: MeshPalette?, clipKey: Any? = imageUrl,
 ): MeshPalette {
-    val context = LocalPlatformContext.current
     var palette by remember(imageUrl, clipKey) { mutableStateOf(seed ?: MeshPalette(FallbackColors)) }
 
-    LaunchedEffect(imageUrl, clipKey) {
-        if (imageUrl == null || seed != null) return@LaunchedEffect
-        val next = cachedArtworkPalette(imageUrl) ?: run {
-            val bitmap = loadArtworkPaletteBitmap(context, imageUrl) ?: return@LaunchedEffect
-            withContext(Dispatchers.Default) { MeshPalette(paletteOf(bitmap)) }
-        }
-        artworkPaletteCache[imageUrl] = next
-        palette = next
-    }
 
     LaunchedEffect(imageUrl, clipKey, canvasFrame) {
         val frame = canvasFrame ?: return@LaunchedEffect
@@ -379,24 +362,6 @@ private val artworkPaletteCache = object : LinkedHashMap<String, MeshPalette>(0,
 }
 
 internal fun cachedArtworkPalette(imageUrl: String?): MeshPalette? = imageUrl?.let(artworkPaletteCache::get)
-
-internal suspend fun prefetchArtworkPalette(context: PlatformContext, imageUrl: String): MeshPalette? {
-    cachedArtworkPalette(imageUrl)?.let { return it }
-    val bitmap = loadArtworkPaletteBitmap(context, imageUrl) ?: return null
-    val palette = withContext(Dispatchers.Default) { MeshPalette(paletteOf(bitmap)) }
-    artworkPaletteCache[imageUrl] = palette
-    return palette
-}
-
-private suspend fun loadArtworkPaletteBitmap(context: PlatformContext, imageUrl: String): ImageBitmap? {
-    val request = ImageRequest.Builder(context)
-        .data(imageUrl)
-        .size(128) // palette quality is fine at thumbnail size, and it's fast
-        .forPixelAccess()
-        .build()
-    val result = SingletonImageLoader.get(context).execute(request)
-    return (result as? SuccessResult)?.image?.toImageBitmap()
-}
 
 /**
  * How far the blobs travel in one settle. A shade under half a turn: enough

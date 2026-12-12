@@ -52,7 +52,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import coil3.compose.AsyncImage
 import com.nejuni.juni.R
 import com.nejuni.juni.data.model.ROW_ART_PX
 import com.nejuni.juni.data.model.Song

@@ -99,7 +99,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Velocity
-import coil3.compose.AsyncImage
 import com.nejuni.juni.ui.components.thumbnailBorder
 import com.nejuni.juni.ui.icons.JuniIcons
 import com.nejuni.juni.data.model.QueueEntryIdentity

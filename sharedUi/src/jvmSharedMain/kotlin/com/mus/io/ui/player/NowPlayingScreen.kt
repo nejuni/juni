@@ -2258,7 +2258,6 @@ fun NowPlayingScreen(
                 FullscreenVideoPlayer(
                     song = song,
                     isPlaying = isPlaying,
-                    artRequest = art.request,
                     rendered = videoRendered,
                     onRenderedChanged = { videoRendered = it },
                     onExitFullscreen = exitFullscreen,

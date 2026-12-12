@@ -13,12 +13,6 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import androidx.core.graphics.ColorUtils
 import androidx.core.content.res.ResourcesCompat
-import androidx.palette.graphics.Palette
-import coil3.SingletonImageLoader
-import coil3.request.ImageRequest
-import coil3.request.SuccessResult
-import coil3.request.allowHardware
-import coil3.toBitmap
 import com.nejuni.juni.R
 import com.nejuni.juni.data.model.CARD_ART_PX
 import com.nejuni.juni.data.model.artworkAt
@@ -748,17 +742,9 @@ internal class Fonts {
         }
 }
 
-internal suspend fun loadBitmap(context: Context, url: String): Bitmap? = runCatching {
-    val request = ImageRequest.Builder(context)
-        .data(url.artworkAt(CARD_ART_PX))
-        // Palette needs pixel access, and a hardware bitmap cannot be drawn
-        // into a software canvas at all — which is the whole of this file.
-        .allowHardware(false)
-        .build()
-    (SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image?.toBitmap()
-}.getOrNull()
+/** Images are switched off: posters and share cards are drawn without covers. */
+internal suspend fun loadBitmap(context: Context, url: String): Bitmap? = null
 
-/** 9:16, the shape the story cards are held to — see `StoryFrame`. */
 private const val POSTER_W = 1080
 private const val POSTER_H = 1920
 

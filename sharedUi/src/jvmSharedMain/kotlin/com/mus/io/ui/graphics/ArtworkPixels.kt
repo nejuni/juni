@@ -1,8 +1,6 @@
 package com.nejuni.juni.ui.graphics
 
 import androidx.compose.ui.graphics.ImageBitmap
-import coil3.Image
-import coil3.request.ImageRequest
 
 /**
  * Pixel access to artwork, for the backdrops and palettes that read covers back
@@ -10,12 +8,6 @@ import coil3.request.ImageRequest
  * ([ImageBitmap.readPixels]); what differs is getting a decoded Coil image into
  * an [ImageBitmap] and building one back out of pixels.
  */
-
-/** Asks Coil for a bitmap the CPU can read — a software bitmap on Android. */
-expect fun ImageRequest.Builder.forPixelAccess(): ImageRequest.Builder
-
-/** The decoded image as a Compose bitmap. */
-expect fun Image.toImageBitmap(): ImageBitmap
 
 /** An ARGB_8888 bitmap of [width] x [height] from packed ARGB [pixels]. */
 expect fun imageBitmapOf(pixels: IntArray, width: Int, height: Int): ImageBitmap
