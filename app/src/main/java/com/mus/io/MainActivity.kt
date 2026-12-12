@@ -309,7 +309,6 @@ class MainActivity : AppCompatActivity() {
         val isDirectAppLaunch = intent.action == Intent.ACTION_MAIN && intent.data == null
         setContent {
             val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
-            val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
             val liquidGlassEnabled by AppSettings.liquidGlass.collectAsStateWithLifecycle()
             val glassLevel by AppSettings.glassLevel.collectAsStateWithLifecycle()
             val pillColorStrength by AppSettings.pillColorStrength.collectAsStateWithLifecycle()
@@ -353,7 +352,7 @@ class MainActivity : AppCompatActivity() {
                     lowRamMode = lowRamMode,
                 )
             }
-            juniTheme(darkTheme = darkTheme, font = appFont) {
+            juniTheme(darkTheme = darkTheme) {
                 // The glass surfaces sample this layer, and a layer records only
                 // what is drawn into it — which, for bit, is a page that
                 // paints no background of its own. Everywhere a page is not
