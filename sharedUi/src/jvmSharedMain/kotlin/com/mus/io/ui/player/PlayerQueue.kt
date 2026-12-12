@@ -99,7 +99,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Velocity
-import coil3.compose.AsyncImage
 import com.nejuni.juni.ui.components.thumbnailBorder
 import com.nejuni.juni.ui.icons.JuniIcons
 import com.nejuni.juni.data.model.QueueEntryIdentity
@@ -1216,17 +1215,6 @@ private fun InlineQueueRow(
         } else if (!preview && !ltr) {
             handle()
         }
-        AsyncImage(
-            model = rememberRemoteArtworkUrl(song),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .trackArtSize(44.dp, song.isVideo)
-                .clip(RoundedCornerShape(6.dp))
-                .thumbnailBorder(RoundedCornerShape(6.dp))
-                .background(Color.White.copy(alpha = 0.08f)),
-        )
-        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             ExplicitSongTitle(
                 song = song,

@@ -433,7 +433,7 @@ object LocalMediaRepository {
         var albumName: String? = null
         var durationText: String? = null
         var trackNumber: Int? = null
-        var embeddedArt: String? = null
+        val embeddedArt: String? = null
 
         runCatching {
             val retriever = MediaMetadataRetriever()
@@ -450,12 +450,6 @@ object LocalMediaRepository {
                 albumName = metaAlbum.cleanTag()
                 if (metaDur != null && metaDur > 0) durationText = formatDuration(metaDur)
                 trackNumber = trackNumberFromTag(metaTrack)
-                // The cover is in the file; nothing else will say so for a file
-                // MediaStore doesn't index. Media3 reads it for the notification,
-                // and only this makes the player show it too (#1352).
-                if (scanned?.artworkUrl == null) {
-                    embeddedArt = cachedEmbeddedArt(File(context.cacheDir, EMBEDDED_ART_DIR), uriStr, retriever.embeddedPicture)
-                }
             } finally {
                 retriever.release()
             }

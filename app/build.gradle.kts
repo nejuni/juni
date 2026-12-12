@@ -223,8 +223,6 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.11.0")
     implementation("androidx.media3:media3-session:1.11.0")
     implementation("androidx.media3:media3-common:1.11.0")
-    implementation("androidx.media3:media3-transformer:1.11.0")
-    implementation("androidx.media3:media3-effect:1.11.0")
     // FFmpeg audio decoding for what the phone has no decoder of its own for:
     // ALAC on every phone, and AC-4, E-AC-3 / AC-3 (Dolby Atmos music),
     // TrueHD and DTS on phones without Dolby or DTS licensed in. Added as the
@@ -236,11 +234,6 @@ dependencies {
     // media3-decoder, which media3-exoplayer already brings.
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-guava:1.9.0")
 
-    // ---- Images: Coil 3 + Palette (dominant colors for the mesh gradient) ----
-    implementation("io.coil-kt.coil3:coil-compose:3.0.4")
-    // Title logos are PNG, but artist signatures are usually SVG — without
-    // this Coil can't decode them (see ArtistSignatureRepository).
-    implementation("io.coil-kt.coil3:coil-svg:3.0.4")
     // SF Symbols as Compose vectors, for the iOS-style settings and menus (as Convx uses).
     // Without its own dependencies: it asks for Compose 1.12, which needs a newer Android
     // Gradle plugin than this build, and the plain ImageVectors used here need nothing
@@ -248,7 +241,6 @@ dependencies {
     implementation("com.github.cosmictaserdev-creator.Jetpack_SF_Symbols:sfsymbols-android:1.1.1") {
         isTransitive = false
     }
-    implementation("androidx.palette:palette-ktx:1.0.0")
 
     // ---- Frosted glass / progressive blur (Telegram-style bars) ----
     implementation("dev.chrisbanes.haze:haze:1.3.1")

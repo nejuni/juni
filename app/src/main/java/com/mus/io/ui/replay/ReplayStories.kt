@@ -66,7 +66,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.ColorUtils
-import coil3.compose.AsyncImage
 import com.nejuni.juni.R
 import com.nejuni.juni.data.model.CARD_ART_PX
 import com.nejuni.juni.data.model.HEADER_ART_PX
@@ -113,8 +112,6 @@ fun ReplayStories(
     summary: ReplaySummary,
     start: ReplayStoryPage,
     onClose: () -> Unit,
-    /** Shares the card that was on screen when the button was pressed. */
-    onShare: (ReplayStoryPage) -> Unit,
     /**
      * Holds the clock while something is up in front of the story.
      *
@@ -236,7 +233,6 @@ fun ReplayStories(
                 onHold = { held = it },
                 onStep = ::step,
                 onClose = onClose,
-                onShare = onShare,
                 palette = palette,
                 artwork = artwork,
                 page = page,
@@ -285,7 +281,6 @@ private fun Stage(
     onHold: (Boolean) -> Unit,
     onStep: (Boolean) -> Unit,
     onClose: () -> Unit,
-    onShare: (ReplayStoryPage) -> Unit,
     palette: MeshPalette,
     artwork: String?,
     page: ReplayStoryPage,
@@ -341,7 +336,7 @@ private fun Stage(
         )
 
         HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { index ->
-            StoryPage(page = pages[index], summary = summary, onShare = onShare)
+            StoryPage(page = pages[index], summary = summary)
         }
 
         StoryChrome(
@@ -453,7 +448,6 @@ private fun Segment(fraction: Float, modifier: Modifier = Modifier) {
 private fun StoryPage(
     page: ReplayStoryPage,
     summary: ReplaySummary,
-    onShare: (ReplayStoryPage) -> Unit,
 ) {
     Column(
         Modifier
@@ -477,29 +471,6 @@ private fun StoryPage(
                     ReplayStoryPage.HABITS -> Habits(summary, headline)
                     ReplayStoryPage.SUMMARY -> Recap(summary, headline)
                 }
-            }
-        }
-        // The share button is on every card, not only the last one: the card
-        // somebody wants to send is whichever one surprised them, and making
-        // them sit through the rest to reach a button is how a share doesn't
-        // happen. It sends *this* card — the one being looked at — because that
-        // is the one that prompted the tap; the whole-Replay picture is what the
-        // button at the foot of the Replay page produces.
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            Box(
-                Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.18f))
-                    .clickable { onShare(page) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.IosShare,
-                    contentDescription = stringResource(R.string.share_my_replay),
-                    tint = Color.White,
-                    modifier = Modifier.size(20.dp),
-                )
             }
         }
     }
@@ -539,7 +510,6 @@ private fun Headline(parts: List<HeadlineRun>) {
 private fun ColumnScope.Intro(summary: ReplaySummary, headline: List<HeadlineRun>) {
     Headline(headline)
     Spacer(Modifier.weight(1f))
-    ArtworkCollage(summary)
     Spacer(Modifier.weight(1f))
     Text(
         text = stringResource(R.string.replay_private_counting),
@@ -553,7 +523,6 @@ private fun ColumnScope.Minutes(summary: ReplaySummary, headline: List<HeadlineR
     val context = LocalContext.current
     Headline(headline)
     Spacer(Modifier.weight(1f))
-    ArtworkCollage(summary)
     Spacer(Modifier.weight(1f))
     Text(
         // "That's 0 hours" is what an unconditional hours line says for the
@@ -797,6 +766,8 @@ private fun RecapLine(label: String, value: String) {
 
 // ── Pieces ──────────────────────────────────────────────────────────────────
 
+// Images are switched off: story cards show their text only.
+@Suppress("UNUSED_PARAMETER")
 @Composable
 private fun Cover(
     url: String?,
@@ -806,22 +777,7 @@ private fun Cover(
     px: Int,
     modifier: Modifier = Modifier,
     elevated: Boolean = false,
-) {
-    val base = modifier
-        .size(size)
-        .let { if (elevated) it.shadow(18.dp, shape, clip = false) else it }
-        .clip(shape)
-    when {
-        url != null -> AsyncImage(
-            model = url.artworkAt(px),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = base,
-        )
-        fallbackText.isNotBlank() -> Box(base) { InitialTile(fallbackText, size, shape) }
-        else -> Box(base.background(Color.White.copy(alpha = 0.10f)))
-    }
-}
+) {}
 
 /**
  * The scatter of covers and faces the opening cards are built around.

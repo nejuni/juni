@@ -2,9 +2,6 @@ package com.nejuni.juni.ui.graphics
 
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asComposeImageBitmap
-import coil3.Image
-import coil3.request.ImageRequest
-import coil3.toBitmap
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorType
@@ -13,10 +10,6 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 // Skia bitmaps are always CPU-readable.
-actual fun ImageRequest.Builder.forPixelAccess(): ImageRequest.Builder = this
-
-actual fun Image.toImageBitmap(): ImageBitmap = toBitmap().asComposeImageBitmap()
-
 actual fun imageBitmapOf(pixels: IntArray, width: Int, height: Int): ImageBitmap {
     val bitmap = Bitmap()
     bitmap.allocPixels(ImageInfo(width, height, ColorType.BGRA_8888, ColorAlphaType.UNPREMUL))

@@ -481,12 +481,6 @@
     <string name="progressive_blur">Blur progresif</string>
     <string name="glass_performance">Performa kaca lebih baik</string>
     <string name="remove_from_history">Hapus dari riwayat</string>
-    <string name="font">Font</string>
-    <string name="font_default">Default</string>
-    <string name="font_legacy">Lama</string>
-    <string name="font_default_subtitle">SF Pro Display · Ketebalan Apple Music</string>
-    <string name="font_legacy_subtitle">SF Pro Display · Ketebalan tebal asli</string>
-    <string name="font_footer">Lama mengembalikan huruf yang lebih tebal dan rapat yang dipakai aplikasi sebelum disamakan dengan Apple Music.</string>
     <string name="bit_perfect_output">Output bit-perfect</string>
     <string name="bit_perfect_bypassed_footer">Output bit-perfect sudah siap, jadi pengaturan yang redup dilewati dan versi Dolby Atmos tidak diminta. Semuanya berfungsi lagi saat DAC dilepas atau mode dimatikan.</string>
     <string name="bit_perfect_sheet_warning">Mengirim trek ke DAC tanpa perubahan. Equalizer, normalisasi kenyaringan, crossfade, kecepatan putar, dan volume bit dilewati.</string>

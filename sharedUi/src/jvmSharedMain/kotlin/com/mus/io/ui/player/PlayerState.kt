@@ -19,15 +19,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import coil3.PlatformContext
-import coil3.compose.LocalPlatformContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImagePainter
-import coil3.memory.MemoryCache
-import coil3.request.ImageRequest
 import com.nejuni.juni.data.canvas.CanvasArtwork
 import com.nejuni.juni.data.canvas.CanvasSource
-import com.nejuni.juni.data.model.PLAYER_ART_MEMORY_CACHE_KEY_EXTRA
 import com.nejuni.juni.data.model.Song
 import com.nejuni.juni.data.model.artworkAt
 import kotlin.math.abs
@@ -50,7 +44,8 @@ internal fun rememberCanvasArtwork(song: Song): CanvasArtwork? {
     // The switch turns the feature off outright; this is the narrower "not
     // over cellular" case — see [PlayerSettings.canvasOverCellular] for why a
     // clip's own loop makes that worth guarding separately from a still image.
-    val canvasAllowedNow = canvasEnabled && (meteredConnection != true || canvasOverCellular)
+    // Images are switched off, animated cover art included.
+    val canvasAllowedNow = false && canvasEnabled && (meteredConnection != true || canvasOverCellular)
     // Keyed on the song's identity rather than its videoId: a version switch
     // swaps the videoId for another cut of the *same* song, and a canvas is
     // searched for by title and artist — resetting here threw the clip out
@@ -93,151 +88,17 @@ internal fun rememberCanvasArtwork(song: Song): CanvasArtwork? {
     return canvas?.takeIf { canvasAllowedNow && (!disableSpotifyCanvas || it.source != CanvasSource.SPOTIFY) }
 }
 
-/**
- * The full-size cover request, shared by the player and the AutoMix prepared cover so
- * a prepared decode is the entry the player then reads. Coil leaves size out of the
- * memory-cache key, and the blur and palette reads load the same URL at thumbnail
- * sizes; under a URL-only key their small decode could replace the full one, and the
- * next track's hold-over placeholder came up pixelated. The extra keeps the full-size
- * decode in its own slot; same-size widget requests use the same extra.
- */
-internal fun playerCoverRequest(context: PlatformContext, artworkUrl: String?): ImageRequest.Builder =
-    ImageRequest.Builder(context).data(artworkUrl).size(ART_PX)
-        .memoryCacheKeyExtra(PLAYER_ART_MEMORY_CACHE_KEY_EXTRA, ART_PX.toString())
-
-/**
- * The player's cover: the one request every surface draws it from, whether it
- * has loaded, and the bounded retries after a failure.
- *
- * Everything here is keyed on the cover's [url] — see [rememberPlayerArtwork].
- */
+/** The player's cover slot. Images are switched off, so nothing is ever loaded. */
 @Stable
-internal class PlayerArtwork(
-    val url: String?,
-    private val context: PlatformContext,
-    /** The last track's cover, drawn in this one's place until it loads — see [lastCover]. */
-    private val holdOver: MemoryCache.Key? = null,
-) {
-    /**
-     * Whether the cover is on screen. Keyed on the artwork rather than on the
-     * track, because that is what it actually describes and because only Coil
-     * can set it back to true.
-     */
-    var loaded by mutableStateOf(false)
-        private set
+internal class PlayerArtwork(val url: String?) {
+    val loaded: Boolean get() = false
 
-    /**
-     * Which go at this cover we are on, and the reason there is more than one.
-     *
-     * Coil does not retry: a request that fails is over, and the state it leaves
-     * behind is the state this screen keeps until the model changes — which,
-     * keyed on the cover, means until the next track. One dropped connection at
-     * the wrong moment and the player showed its placeholder tile for a song it
-     * would have drawn perfectly a second later, with the widget and the
-     * notification both showing the cover from cache the whole time.
-     *
-     * Bounded and spaced, because the usual reason a cover fails is that there
-     * is no network at all, and a retry per recomposition — which is what an
-     * unremembered request effectively gave — is a spin, not a recovery.
-     */
-    var attempt by mutableIntStateOf(0)
-        private set
-
-    /** Latched on an error, and only upwards — cleared by the retry itself. */
-    internal var failed by mutableStateOf(false)
-
-    /** This cover's memory-cache entry, once it has been drawn. */
-    private var shown: MemoryCache.Key? = null
-    private var decodedCover: DecodedAutoMixCover? = null
-    private var decodedDuringMix: Long? = null
-
-    fun decodedCoverBefore(generation: Long): DecodedAutoMixCover? =
-        decodedCover?.takeIf { decodedDuringMix != generation }
-
-    fun noteDisplayedCover(cover: DecodedAutoMixCover) {
-        shown = cover.cacheKey
-    }
-
-    /**
-     * What the next cover should stand on while it loads: this one, or, if it
-     * never got as far as the screen — a track skipped straight past — the one
-     * it was standing on itself.
-     *
-     * Without it every new cover started from an empty painter, and the
-     * placeholder tile's music note showed between two perfectly good covers
-     * for as long as the decode took. That is longest for local files: a
-     * MediaStore album-art URI has no disk cache to come from.
-     */
-    val lastCover: MemoryCache.Key? get() = shown ?: holdOver
-
-    /**
-     * The one request for this cover, built once.
-     *
-     * Built once rather than inline at the sleeve, because Coil compares models
-     * to decide whether to start a new load, and two separately built requests
-     * are never equal — `ImageRequest` has no `equals`, and neither does the
-     * size resolver `.size()` hands it. Inline, *every recomposition* was a new
-     * load. The player recomposes at least twice a second off the position
-     * tick, and each pass pushed the painter back through Loading before it
-     * settled on Success again, which is exactly the [loaded] this screen hangs
-     * the full-bleed banner, the sleeve's shadow and its placeholder icon on.
-     *
-     * Remembered on the cover and the attempt, so it changes when the picture
-     * changes and when a retry is deliberately asked for, and at no other time.
-     */
-    val request: ImageRequest by derivedStateOf {
-        val attempt = attempt
-        playerCoverRequest(context, url)
-            // Not part of the cache key, so the AutoMix prepared cover still shares it.
-            .placeholderMemoryCacheKey(holdOver)
-            // What makes a retry a new request as far as Coil's model comparison
-            // is concerned. Only from the second go onwards, so the ordinary
-            // request keeps the memory-cache identity of the AutoMix prepared cover
-            // and of a same-size widget request. The disk key is unaffected either way.
-            .apply { if (attempt > 0) memoryCacheKeyExtra("attempt", attempt.toString()) }
-            .build()
-    }
-
-    /** Fed from each painter drawing [request]. */
-    fun onState(state: AsyncImagePainter.State) {
-        loaded = state is AsyncImagePainter.State.Success
-        // Only the failure is latched, and only upwards: the retry that clears
-        // it is [failed]'s own effect, and clearing it from a Loading state here
-        // would cancel that effect's wait every time the painter passed back
-        // through Loading.
-        if (state is AsyncImagePainter.State.Success) {
-            failed = false
-            shown = state.result.memoryCacheKey
-            decodedCover = state.result.decodedAutoMixCover()
-            decodedDuringMix = PlayerPlatform.host.autoMixVisualState?.value?.takeIf { it.mixActive }?.generation
-        }
-        if (state is AsyncImagePainter.State.Error) failed = true
-    }
-
-    internal fun retry() {
-        failed = false
-        attempt++
-    }
+    fun decodedCoverBefore(generation: Long): DecodedAutoMixCover? = null
 }
 
 @Composable
-internal fun rememberPlayerArtwork(remoteArt: String?): PlayerArtwork {
-    val context = LocalPlatformContext.current
-    val artUrl = remoteArt?.artworkAt(ART_PX)
-    val last = remember { arrayOfNulls<PlayerArtwork>(1) }
-    val art = remember(artUrl) {
-        PlayerArtwork(artUrl, context, last[0]?.lastCover).also { last[0] = it }
-    }
-    LaunchedEffect(artUrl, art.failed) {
-        // A track with no artwork at all fails immediately and would fail
-        // identically three more times: there is no request to make, so there is
-        // nothing a second go could do differently.
-        if (artUrl == null || !art.failed || art.attempt >= ART_RETRIES) return@LaunchedEffect
-        delay(ART_RETRY_DELAY_MS)
-        art.retry()
-    }
-    return art
-}
+internal fun rememberPlayerArtwork(remoteArt: String?): PlayerArtwork =
+    remember(remoteArt) { PlayerArtwork(remoteArt) }
 
 /**
  * The seek bar's own state: a drag in progress, and where the handle was

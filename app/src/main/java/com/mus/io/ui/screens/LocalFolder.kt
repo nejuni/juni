@@ -56,7 +56,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
 import com.nejuni.juni.R
 import com.nejuni.juni.data.LocalGroup
 import com.nejuni.juni.data.LocalGroups
@@ -521,35 +520,6 @@ private fun SongGridCard(
             .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
             .padding(4.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f)
-                .clip(CARD_SHAPE)
-                .thumbnailBorder(CARD_SHAPE),
-            contentAlignment = Alignment.Center,
-        ) {
-            CoverPlaceholder(Icons.Rounded.MusicNote, Modifier.fillMaxSize())
-            if (song.thumbnailUrl != null) {
-                AsyncImage(
-                    model = song.thumbnailUrl.artworkAt(CARD_ART_PX),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-            if (isCurrent && isPlaying) {
-                SearchPlayingBars(Modifier.align(Alignment.Center))
-            } else if (isCurrent) {
-                Icon(
-                    Icons.Rounded.GraphicEq,
-                    contentDescription = stringResource(R.string.now_playing),
-                    tint = palette.accent,
-                    modifier = Modifier.size(28.dp),
-                )
-            }
-        }
-        Spacer(Modifier.height(8.dp))
         ExplicitSongTitle(
             song = song,
             style = MaterialTheme.typography.titleMedium,
@@ -562,23 +532,6 @@ private fun SongGridCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-    }
-}
-
-/** An artist's avatar: the first of their tracks that has a picture, in a circle. */
-@Composable
-private fun ArtistAvatar(group: LocalGroup, modifier: Modifier) {
-    val art = remember(group.songs) { group.songs.firstNotNullOfOrNull { it.thumbnailUrl } }
-    Box(modifier.clip(CircleShape).thumbnailBorder(CircleShape)) {
-        CoverPlaceholder(Icons.Rounded.Person, Modifier.fillMaxSize(), iconFraction = 0.5f)
-        if (art != null) {
-            AsyncImage(
-                model = art.artworkAt(CARD_ART_PX),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
     }
 }
 
@@ -601,8 +554,6 @@ private fun ArtistRow(
             .padding(horizontal = PAGE_GUTTER, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ArtistAvatar(group, Modifier.size(52.dp))
-        Spacer(Modifier.width(16.dp))
         GroupLabels(
             title = group.title,
             subtitle = pluralStringResource(R.plurals.song_count_plural, group.songs.size, group.songs.size),
@@ -628,8 +579,6 @@ private fun ArtistGridCard(
             .padding(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        ArtistAvatar(group, Modifier.fillMaxWidth(0.88f).aspectRatio(1f))
-        Spacer(Modifier.height(8.dp))
         Text(
             text = group.title,
             style = MaterialTheme.typography.titleMedium,
@@ -702,24 +651,6 @@ private fun AlbumGridCard(
             .longPressMenuClickable(onClick = { onClick(group.copy(thumbnailUrl = art)) }, onLongClick = onLongPress)
             .padding(4.dp),
     ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f)
-                .clip(CARD_SHAPE)
-                .thumbnailBorder(CARD_SHAPE),
-        ) {
-            CoverPlaceholder(group.placeholderIcon(), Modifier.fillMaxSize())
-            if (art != null) {
-                AsyncImage(
-                    model = art.artworkAt(CARD_ART_PX),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-        }
-        Spacer(Modifier.height(8.dp))
         Text(
             text = group.title,
             style = MaterialTheme.typography.titleMedium,
@@ -747,7 +678,6 @@ private fun AlbumRow(
     onLongPress: () -> Unit,
 ) {
     val art = group.coverArt()
-    val shape = RoundedCornerShape(8.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -760,18 +690,6 @@ private fun AlbumRow(
             .padding(horizontal = PAGE_GUTTER, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(52.dp).clip(shape).thumbnailBorder(shape)) {
-            CoverPlaceholder(group.placeholderIcon(), Modifier.fillMaxSize(), iconFraction = 0.46f)
-            if (art != null) {
-                AsyncImage(
-                    model = art.artworkAt(ROW_ART_PX),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-        }
-        Spacer(Modifier.width(16.dp))
         GroupLabels(
             title = group.title,
             subtitle = group.albumSubtitle(),

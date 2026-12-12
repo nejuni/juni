@@ -58,8 +58,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
-import coil3.request.ImageRequest
 import com.nejuni.juni.data.model.Song
 import com.nejuni.juni.ui.theme.HideSystemBars
 import kotlinx.coroutines.delay
@@ -79,7 +77,6 @@ private const val VIDEO_CONTROLS_IDLE_MS = 3_500L
 internal fun FullscreenVideoPlayer(
     song: Song,
     isPlaying: Boolean,
-    artRequest: ImageRequest,
     onRenderedChanged: (Boolean) -> Unit,
     rendered: Boolean,
     onExitFullscreen: () -> Unit,

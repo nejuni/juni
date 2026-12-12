@@ -15,15 +15,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.ImageBitmap
-import coil3.compose.LocalPlatformContext
 import com.nejuni.juni.ui.graphics.ColorUtils
-import com.nejuni.juni.ui.graphics.forPixelAccess
 import com.nejuni.juni.ui.graphics.paletteSwatches
-import com.nejuni.juni.ui.graphics.toImageBitmap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.SingletonImageLoader
-import coil3.request.ImageRequest
-import coil3.request.SuccessResult
 import com.nejuni.juni.data.model.CARD_ART_PX
 import com.nejuni.juni.data.model.artworkAt
 import com.nejuni.juni.ui.player.PlayerPlatform
@@ -154,22 +148,7 @@ fun rememberArtworkTopBandLuminance(
 
 @Composable
 private fun rememberArtworkSeed(imageUrl: String?, artPx: Int): Seed? {
-    val context = LocalPlatformContext.current
-    var seed by remember(imageUrl) { mutableStateOf(imageUrl?.let(seedCache::get)) }
-
-    LaunchedEffect(imageUrl, artPx) {
-        if (imageUrl == null || seed != null) return@LaunchedEffect
-        val request = ImageRequest.Builder(context)
-            .data(imageUrl.artworkAt(artPx))
-            .size(PALETTE_PX)
-            .forPixelAccess()
-            .build()
-        val result = SingletonImageLoader.get(context).execute(request)
-        val bitmap = (result as? SuccessResult)?.image?.toImageBitmap() ?: return@LaunchedEffect
-        val found = withContext(Dispatchers.Default) { seedOf(bitmap) } ?: return@LaunchedEffect
-        seedCache[imageUrl] = found
-        seed = found
-    }
+    val seed by remember(imageUrl) { mutableStateOf(imageUrl?.let(seedCache::get)) }
     return seed
 }
 
