@@ -1,5 +1,6 @@
 package com.nejuni.juni.ui.player
 
+import com.nejuni.juni.ui.theme.JuniThemeState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
@@ -2429,7 +2430,7 @@ fun NowPlayingScreen(
                                                 shape = landscapeArtShape()
                                                 clip = true
                                             }
-                                            .background(Color.Black),
+                                            .background(JuniThemeState.playerBase),
                                     ) {
                                         if (!videoRendered) VideoLoadingBackdrop(Modifier.fillMaxSize())
                                         MusicVideoSurface(
@@ -2636,7 +2637,7 @@ fun NowPlayingScreen(
                     .fillMaxSize()
                     .onSizeChanged { playerBounds = it }
                     .then(dockHost)
-                    .background(Color.Black),
+                    .background(JuniThemeState.playerBase),
             ) {
                 // Three themes, one rule between them: a full-screen Spotify Canvas
                 // is its own backdrop until a panel opens.
@@ -3016,8 +3017,8 @@ fun NowPlayingScreen(
                                         canDrawArea = { true }
                                         mask = Brush.verticalGradient(
                                             0.00f to Color.Transparent,
-                                            SPOTIFY_DECK_TOP_FADE_FRACTION to Color.Black,
-                                            1.00f to Color.Black,
+                                            SPOTIFY_DECK_TOP_FADE_FRACTION to JuniThemeState.playerBase,
+                                            1.00f to JuniThemeState.playerBase,
                                         )
                                     }
                                 },
@@ -3042,7 +3043,7 @@ fun NowPlayingScreen(
                     Box(
                         Modifier.matchParentSize()
                             .graphicsLayer { alpha = spotifyCanvasDim.value }
-                            .background(Color.Black),
+                            .background(JuniThemeState.playerBase),
                     )
                 }
 

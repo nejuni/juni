@@ -244,4 +244,15 @@ enum class ThemePreset(
 object JuniThemeState {
     @Volatile
     var palette: JuniPalette? = null
+
+    /**
+     * The player's floor. The player is drawn in white-on-dark whatever the
+     * theme, so a light preset keeps the stock black; a dark one tints it.
+     */
+    val playerBase: Color
+        get() = palette?.takeIf { it.dark }?.bg0 ?: Color.Black
+
+    /** The charcoal slab behind the player's drawers, popups and the ⋯ menu. */
+    val playerFrost: Color
+        get() = palette?.takeIf { it.dark }?.bg1 ?: Color(0xFF1C1C1E)
 }

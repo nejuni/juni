@@ -1,5 +1,6 @@
 package com.nejuni.juni.ui.replay
 
+import com.nejuni.juni.ui.theme.JuniThemeState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -218,7 +219,7 @@ fun ReplayStories(
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(JuniThemeState.playerBase)
             .statusBarsPadding()
             .navigationBarsPadding(),
         contentAlignment = Alignment.Center,
