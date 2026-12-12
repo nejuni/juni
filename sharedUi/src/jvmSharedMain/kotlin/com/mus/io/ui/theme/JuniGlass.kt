@@ -53,21 +53,21 @@ object PureLiquidTokens {
     val barShape = RoundedCornerShape(28.dp)
     val pillShape = RoundedCornerShape(50)
 
-    fun bg0(dark: Boolean): Color = if (dark) Color(0xFF000000) else Color(0xFFF2F2F7)
-    fun bg1(dark: Boolean): Color = if (dark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
-    fun bg2(dark: Boolean): Color = if (dark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)
-    fun fg(dark: Boolean): Color = if (dark) Color(0xFFFFFFFF) else Color(0xFF000000)
-    fun fg4(dark: Boolean): Color = if (dark) Color(0xFF8E8E93) else Color(0xFF6E6E73)
+    fun bg0(dark: Boolean): Color = JuniThemeState.palette?.bg0 ?: if (dark) Color(0xFF000000) else Color(0xFFF2F2F7)
+    fun bg1(dark: Boolean): Color = JuniThemeState.palette?.bg1 ?: if (dark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
+    fun bg2(dark: Boolean): Color = JuniThemeState.palette?.bg2 ?: if (dark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)
+    fun fg(dark: Boolean): Color = JuniThemeState.palette?.fg ?: if (dark) Color(0xFFFFFFFF) else Color(0xFF000000)
+    fun fg4(dark: Boolean): Color = JuniThemeState.palette?.fg4 ?: if (dark) Color(0xFF8E8E93) else Color(0xFF6E6E73)
     fun sheen(dark: Boolean): Color = Color.White
 
     // Semantic Pure Liquid accents
-    fun accent(dark: Boolean): Color = if (dark) Color(0xFF0A84FF) else Color(0xFF007AFF)
-    fun green(dark: Boolean): Color = if (dark) Color(0xFF30D158) else Color(0xFF34C759)
-    fun red(dark: Boolean): Color = if (dark) Color(0xFFFF453A) else Color(0xFFFF3B30)
-    fun aqua(dark: Boolean): Color = if (dark) Color(0xFF64D2FF) else Color(0xFF32ADE6)
-    fun purple(dark: Boolean): Color = if (dark) Color(0xFFBF5AF2) else Color(0xFFAF52DE)
-    fun orange(dark: Boolean): Color = if (dark) Color(0xFFFF9F0A) else Color(0xFFFF9500)
-    fun indigo(dark: Boolean): Color = if (dark) Color(0xFF5E5CE6) else Color(0xFF5856D6)
+    fun accent(dark: Boolean): Color = JuniThemeState.palette?.accent ?: if (dark) Color(0xFF0A84FF) else Color(0xFF007AFF)
+    fun green(dark: Boolean): Color = JuniThemeState.palette?.green ?: if (dark) Color(0xFF30D158) else Color(0xFF34C759)
+    fun red(dark: Boolean): Color = JuniThemeState.palette?.red ?: if (dark) Color(0xFFFF453A) else Color(0xFFFF3B30)
+    fun aqua(dark: Boolean): Color = JuniThemeState.palette?.aqua ?: if (dark) Color(0xFF64D2FF) else Color(0xFF32ADE6)
+    fun purple(dark: Boolean): Color = JuniThemeState.palette?.purple ?: if (dark) Color(0xFFBF5AF2) else Color(0xFFAF52DE)
+    fun orange(dark: Boolean): Color = JuniThemeState.palette?.orange ?: if (dark) Color(0xFFFF9F0A) else Color(0xFFFF9500)
+    fun indigo(dark: Boolean): Color = JuniThemeState.palette?.indigo ?: if (dark) Color(0xFF5E5CE6) else Color(0xFF5856D6)
 
     fun switchOnTrack(dark: Boolean): Color = green(dark)
 

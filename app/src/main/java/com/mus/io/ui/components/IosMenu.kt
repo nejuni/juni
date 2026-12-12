@@ -1,5 +1,6 @@
 package com.nejuni.juni.ui.components
 
+import com.nejuni.juni.ui.theme.JuniThemeState
 import android.provider.Settings
 import com.nejuni.juni.ui.player.PlayerBackHandler
 import com.nejuni.juni.ui.player.additiveChrome
@@ -132,11 +133,21 @@ private val LightMenu = IosMenuColors(
 @Composable
 fun iosMenuColors(): IosMenuColors {
     val plain by AppSettings.disableBlendEffects.collectAsStateWithLifecycle()
-    return when {
+    val base = when {
         MaterialTheme.colorScheme.background.luminance() >= 0.5f -> LightMenu
         plain -> PlainDarkMenu
         else -> DarkMenu
     }
+    // A theme preset swaps the charcoal / paper for its own surface and text.
+    val p = JuniThemeState.palette ?: return base
+    return base.copy(
+        fill = p.bg1,
+        rim = p.fg.copy(alpha = if (p.dark) 0.10f else 0.06f),
+        label = p.fg.copy(alpha = if (p.dark && !plain) 0.75f else 1f),
+        secondaryLabel = p.fg4,
+        separator = p.fg.copy(alpha = if (p.dark) 0.10f else 0.09f),
+        pressed = p.fg.copy(alpha = if (p.dark) 0.10f else 0.07f),
+    )
 }
 
 /** The panel's silhouette: a large, continuously curved corner. */

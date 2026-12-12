@@ -19,14 +19,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
-import coil3.BitmapImage
-import coil3.Image as CoilImage
-import coil3.compose.AsyncImage
-import coil3.compose.AsyncImagePainter
-import coil3.compose.LocalPlatformContext
-import coil3.compose.asPainter
-import coil3.memory.MemoryCache
-import coil3.request.SuccessResult
 import com.nejuni.juni.data.model.QueueEntryIdentity
 import com.nejuni.juni.data.model.Song
 import com.nejuni.juni.playback.AutoMixArtworkTuning
@@ -34,35 +26,13 @@ import com.nejuni.juni.playback.AutoMixVisualPhase
 import com.nejuni.juni.playback.AutoMixVisualState
 
 /** Hold pixels and hold-over key without retaining a request's platform context. */
-internal class DecodedAutoMixCover(
-    val image: CoilImage,
-    val cacheKey: MemoryCache.Key?,
-    val painter: Painter? = null,
-)
-
-internal fun SuccessResult.decodedAutoMixCover(painter: Painter? = null): DecodedAutoMixCover? {
-    val bitmap = image as? BitmapImage ?: return null
-    return DecodedAutoMixCover(bitmap, memoryCacheKey, painter)
-}
+internal class DecodedAutoMixCover(val image: ImageBitmap)
 
 /** The actual Phase 1 results, retained separately by surface size. Main only. */
 internal object AutoMixPreparedCover {
-    private var latest: Pair<Long, DecodedAutoMixCover>? = null
-    private var latestMini: Pair<Long, DecodedAutoMixCover>? = null
+    fun forGeneration(generation: Long): DecodedAutoMixCover? = null
 
-    fun retain(generation: Long, result: SuccessResult) {
-        latest = result.decodedAutoMixCover()?.let { generation to it }
-    }
-
-    fun forGeneration(generation: Long): DecodedAutoMixCover? =
-        latest?.takeIf { it.first == generation }?.second
-
-    fun retainMini(generation: Long, result: SuccessResult) {
-        latestMini = result.decodedAutoMixCover()?.let { generation to it }
-    }
-
-    fun miniForGeneration(generation: Long): DecodedAutoMixCover? =
-        latestMini?.takeIf { it.first == generation }?.second
+    fun miniForGeneration(generation: Long): DecodedAutoMixCover? = null
 }
 
 internal fun coverOccurrence(song: Song, queue: List<Song>, index: Int): QueueEntryIdentity? {
@@ -231,74 +201,10 @@ internal fun rememberAutoMixCover(
     val cover = remember(feed) { AutoMixCoverState() }
     SideEffect {
         cover.bind(occurrence, art, feed?.value?.takeIf { gate.allows(it.generation) })
-        cover.promotedFor(occurrence)?.let(art::noteDisplayedCover)
     }
     LaunchedEffect(feed, cover, gate) { feed?.collect { cover.update(it, gate) } }
     AutoMixRevealClockEffect()
     return cover
-}
-
-private class DisplayedMiniCovers {
-    private class Frame(
-        val occurrence: QueueEntryIdentity,
-        val cover: DecodedAutoMixCover,
-        val decodedDuring: Long?,
-    )
-
-    private var latest: Frame? = null
-    private var previous: Frame? = null
-
-    fun before(visual: AutoMixVisualState): DecodedAutoMixCover? =
-        latest.eligibleFor(visual)
-            // The new row may report a success before the collector sees the mix.
-            ?: previous.eligibleFor(visual).takeIf { latest?.decodedDuring == visual.generation }
-
-    private fun Frame?.eligibleFor(visual: AutoMixVisualState): DecodedAutoMixCover? =
-        this?.takeIf { it.occurrence == visual.outgoing.identity && it.decodedDuring != visual.generation }?.cover
-
-    fun rememberSuccess(occurrence: QueueEntryIdentity, state: AsyncImagePainter.State.Success, visual: AutoMixVisualState?) {
-        // Coil's success painter is the decoded endpoint, not its arrival crossfade.
-        val cover = state.result.decodedAutoMixCover(state.painter) ?: return
-        val active = visual?.takeIf { it.mixActive }
-        if (active != null && active.outgoing.identity == occurrence && before(active) != null) return
-        if (latest?.occurrence != occurrence) previous = latest
-        latest = Frame(occurrence, cover, active?.generation)
-    }
-}
-
-/** Own once above the mini layouts; invoke the returned artwork slot inside their existing frames. */
-@Composable
-fun rememberMiniAutoMixArtwork(
-    song: Song?,
-    queue: List<Song>,
-    index: Int,
-): @Composable (String?, Modifier) -> Unit {
-    val occurrence = remember(song?.videoId, song?.queueEntryId, queue, index) {
-        song?.let { coverOccurrence(it, queue, index) }
-    }
-    val feed = PlayerPlatform.host.autoMixVisualState
-    val displayed = remember(feed) { DisplayedMiniCovers() }
-    val cover = remember(feed) { AutoMixCoverState(displayed::before) }
-    val gate = autoMixArtworkGate(mini = true)
-    SideEffect { cover.bind(occurrence, null, feed?.value?.takeIf { gate.allows(it.generation) }) }
-    LaunchedEffect(feed, cover, gate) { feed?.collect { cover.update(it, gate) } }
-    AutoMixRevealClockEffect()
-
-    return { model, modifier ->
-        AutoMixCover(cover.framesFor(occurrence, gate), modifier, blur = false) { artworkModifier ->
-            AsyncImage(
-                model = model,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                onSuccess = { state ->
-                    if (occurrence != null && state.result.request.data == model) {
-                        displayed.rememberSuccess(occurrence, state, feed?.value)
-                    }
-                },
-                modifier = artworkModifier,
-            )
-        }
-    }
 }
 
 internal class AutoMixCoverFrames(
@@ -380,20 +286,10 @@ internal fun AutoMixGestureCover(
 
 @Composable
 internal fun DecodedCover(result: DecodedAutoMixCover, modifier: Modifier) {
-    val context = LocalPlatformContext.current
-    val painter = result.painter ?: remember(result.image, context) { result.image.asPainter(context) }
-    Image(painter, contentDescription = null, modifier = modifier, contentScale = ContentScale.Crop)
+    Image(result.image, contentDescription = null, modifier = modifier, contentScale = ContentScale.Crop)
 }
 
 @Composable
 internal fun AutoMixPlayerCover(art: PlayerArtwork, frames: AutoMixCoverFrames?, modifier: Modifier) {
-    AutoMixCover(frames, modifier, blur = true) { artworkModifier ->
-        AsyncImage(
-            model = art.request,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            onState = art::onState,
-            modifier = artworkModifier,
-        )
-    }
+    AutoMixCover(frames, modifier, blur = true) {}
 }

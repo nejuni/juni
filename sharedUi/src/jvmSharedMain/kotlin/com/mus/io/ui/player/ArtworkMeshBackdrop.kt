@@ -31,23 +31,14 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.layout.ContentScale
-import coil3.compose.LocalPlatformContext
 import com.nejuni.juni.ui.graphics.argbPixels
-import com.nejuni.juni.ui.graphics.forPixelAccess
 import com.nejuni.juni.ui.graphics.imageBitmapOf
-import com.nejuni.juni.ui.graphics.toImageBitmap
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.nejuni.juni.ui.graphics.ColorUtils
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.PlatformContext
-import coil3.SingletonImageLoader
-import coil3.request.ImageRequest
-import coil3.request.SuccessResult
-import coil3.size.Precision
-import coil3.size.Scale
 import com.nejuni.juni.data.model.CARD_ART_PX
 import com.nejuni.juni.data.model.QueueEntryIdentity
 import com.nejuni.juni.data.model.ROW_ART_PX
@@ -119,95 +110,8 @@ internal fun rememberFullArtworkBlurImage(
     imageUrl: String?, artPx: Int, prepare: Boolean, seed: ImageBitmap?,
     currentSelectionOnly: Boolean = false,
 ): ImageBitmap? {
-    val context = LocalPlatformContext.current
-    var loaded by remember { mutableStateOf(imageUrl to (seed ?: cachedFullArtworkBlur(imageUrl))) }
-
-    LaunchedEffect(imageUrl, artPx, prepare, seed) {
-        val image = seed ?: cachedFullArtworkBlur(imageUrl) ?: if (prepare && imageUrl != null) {
-            loadFullArtworkBlur(context, imageUrl, artPx)
-        } else null
-        loaded = imageUrl to image
-    }
-    return if (currentSelectionOnly && loaded.first != imageUrl) cachedFullArtworkBlur(imageUrl) else loaded.second
-}
-
-private suspend fun loadFullArtworkBlur(context: PlatformContext, imageUrl: String, artPx: Int): ImageBitmap? {
-    val request = artworkPixelsRequest(context, imageUrl, artPx, FULL_BLUR_SOURCE_PX)
-    val result = SingletonImageLoader.get(context).execute(request)
-    val bitmap = (result as? SuccessResult)?.image?.toImageBitmap() ?: return null
-    val ready = withContext(Dispatchers.Default) { bitmap.boxBlurred(FULL_BLUR_PASSES) }
-    fullBlurCache[imageUrl] = ready
-    return ready
-}
-
-// Read the same artwork URL as the sleeve, so small pixel reads can share its disk entry.
-private fun artworkPixelsRequest(
-    context: PlatformContext,
-    imageUrl: String,
-    artPx: Int,
-    decodePx: Int,
-): ImageRequest = ImageRequest.Builder(context)
-    .data(imageUrl.artworkAt(artPx))
-    .size(decodePx)
-    .forPixelAccess()
-    .build()
-
-/** Warms one incoming cover. Call on Main, like the effects that own the URL-keyed ambient caches. */
-suspend fun prefetchAutoMixArtwork(
-    context: PlatformContext,
-    imageUrl: String,
-    generation: Long,
-    prepareCover: (Long) -> Boolean,
-    prepareMiniCover: (Long) -> Boolean,
-    isStillArmed: (Long) -> Boolean,
-) = coroutineScope {
-    if (!isStillArmed(generation) || (!prepareCover(generation) && !prepareMiniCover(generation))) return@coroutineScope
-    val loader = SingletonImageLoader.get(context)
-    fun wantsCover() = isStillArmed(generation) && prepareCover(generation)
-    fun wantsMiniCover() = isStillArmed(generation) && prepareMiniCover(generation)
-
-    // The mini surfaces derive their target from layout constraints. Warm their URL
-    // with an inexact row-sized decode, using the same crop scale as AsyncImage.
-    val miniJob = launch {
-        if (!wantsMiniCover()) return@launch
-        val mini = loader.execute(
-            ImageRequest.Builder(context)
-                .data(imageUrl.artworkAt(ROW_ART_PX))
-                .size(ROW_ART_PX)
-                .scale(Scale.FILL)
-                .precision(Precision.INEXACT)
-                .build(),
-        )
-        if (mini is SuccessResult && wantsMiniCover()) AutoMixPreparedCover.retainMini(generation, mini)
-    }
-
-    if (!wantsCover()) return@coroutineScope
-    val ambient = PreparedAutoMixAmbient(generation, imageUrl)
-    preparedAutoMixAmbient = ambient
-    if (meshCache[imageUrl] == null) {
-        val request = artworkPixelsRequest(context, imageUrl, ART_PX, MESH_PX)
-        val result = loader.execute(request)
-        (result as? SuccessResult)?.image?.toImageBitmap()?.let { cacheStillMesh(imageUrl, it) }
-    }
-    if (!wantsCover()) return@coroutineScope
-    ambient.mesh = meshCache[imageUrl]
-    if (fullBlurCache[imageUrl] == null) loadFullArtworkBlur(context, imageUrl, ART_PX)
-    if (!wantsCover()) return@coroutineScope
-    ambient.blur = fullBlurCache[imageUrl]
-    val palette = prefetchArtworkPalette(context, imageUrl)
-    if (wantsCover()) ambient.palette = palette
-
-    // Coil can give different decode sizes the same key. Leave the full-player
-    // cover in that slot when URLs coincide; retain the mini decode separately.
-    miniJob.join()
-    if (!wantsCover()) return@coroutineScope
-    val cover = loader.execute(
-        playerCoverRequest(context, imageUrl.artworkAt(ART_PX))
-            .scale(Scale.FILL)
-            .precision(Precision.INEXACT)
-            .build(),
-    )
-    if (cover is SuccessResult && wantsCover()) AutoMixPreparedCover.retain(generation, cover)
+    // Covers are never loaded; only an already-supplied frame can be shown.
+    return seed
 }
 
 /**
@@ -332,35 +236,12 @@ internal fun rememberArtworkMesh(
     imageUrl: String?, canvasFrame: ImageBitmap?, artPx: Int, seed: ArtworkMesh?,
     clipKey: Any? = imageUrl,
 ): ArtworkMesh? {
-    val context = LocalPlatformContext.current
     // Keep the old single displayed mesh, but scope clip-derived pixels to the
     // clip owner and let the backdrop fade to fallback when a still is missing.
     var mesh by remember(imageUrl, clipKey) {
         mutableStateOf(seed ?: clipMeshFor(clipKey) ?: imageUrl?.let(meshCache::get))
     }
 
-    LaunchedEffect(imageUrl, artPx, clipKey) {
-        if (imageUrl == null || mesh != null) return@LaunchedEffect
-        val request = artworkPixelsRequest(context, imageUrl, artPx, MESH_PX)
-        // Tried more than once, because this effect is keyed on the artwork and
-        // nothing else: a read that fails is not retried by Coil and cannot be
-        // re-triggered from here, so one dropped connection used to leave the
-        // backdrop flat — no colour behind the player at all — until the track
-        // changed. The cover on top of it has the same guard for the same
-        // reason; see [NowPlayingScreen]'s artAttempt.
-        repeat(MESH_ATTEMPTS) { attempt ->
-            if (attempt > 0) delay(MESH_RETRY_DELAY_MS)
-            val result = SingletonImageLoader.get(context).execute(request)
-            val bitmap = (result as? SuccessResult)?.image?.toImageBitmap()
-            if (bitmap != null) {
-                val found = cacheStillMesh(imageUrl, bitmap)
-                if (found != null) mesh = found
-                // A cover that decoded but had no mesh in it — see [meshOf] —
-                // is an answer, not a failure. Asking again gets the same one.
-                return@LaunchedEffect
-            }
-        }
-    }
 
     LaunchedEffect(imageUrl, clipKey, canvasFrame) {
         val frame = canvasFrame ?: return@LaunchedEffect

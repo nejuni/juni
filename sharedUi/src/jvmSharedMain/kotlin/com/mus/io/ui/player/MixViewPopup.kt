@@ -76,15 +76,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
-import com.nejuni.juni.ui.graphics.toImageBitmap
-import com.nejuni.juni.ui.graphics.forPixelAccess
-import coil3.request.SuccessResult
-import coil3.request.ImageRequest
-import coil3.compose.LocalPlatformContext
-import coil3.SingletonImageLoader
 import com.nejuni.juni.data.settings.MixDeck
 import com.nejuni.juni.data.settings.MixTransitionView
 import com.nejuni.juni.sharedui.resources.*
@@ -315,20 +308,6 @@ private fun DeckHeader(deck: MixDeck, sweep: State<Float>, modifier: Modifier = 
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (unknown) {
-            SkeletonBlock(sweep, Modifier.size(46.dp), RoundedCornerShape(6.dp))
-        } else {
-            AsyncImage(
-                model = deck.artworkUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(Color.White.copy(alpha = 0.08f)),
-            )
-        }
-        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             if (unknown) {
                 SkeletonBlock(sweep, Modifier.fillMaxWidth(0.62f).height(15.dp))
@@ -609,23 +588,8 @@ private fun DrawScope.drawDeck(
  */
 @Composable
 private fun rememberWaveColors(artworkUrl: String?): WaveColors {
-    val context = LocalPlatformContext.current
-    var target by remember(artworkUrl) {
+    val target by remember(artworkUrl) {
         mutableStateOf(artworkUrl?.let { WaveColorCache[it] } ?: DefaultWaveColors)
-    }
-    LaunchedEffect(artworkUrl) {
-        val url = artworkUrl ?: return@LaunchedEffect
-        if (WaveColorCache[url] != null) return@LaunchedEffect
-        val request = ImageRequest.Builder(context)
-            .data(url)
-            .size(128)
-            .forPixelAccess()
-            .build()
-        val bitmap = (SingletonImageLoader.get(context).execute(request) as? SuccessResult)
-            ?.image?.toImageBitmap() ?: return@LaunchedEffect
-        val colors = withContext(Dispatchers.Default) { waveColorsOf(artworkMeshColors(bitmap)) }
-        WaveColorCache[url] = colors
-        target = colors
     }
     val fade = tween<Color>(WAVE_COLOR_FADE_MS, easing = FastOutSlowInEasing)
     val low by animateColorAsState(target.low, fade, label = "waveLow")

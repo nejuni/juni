@@ -14,6 +14,7 @@ This is the current map for future maintenance. Update this file and the relevan
 
 ## Important current behavior
 
+- Images are switched off outside Settings: Coil, coil-svg and androidx.palette are removed (no image loader exists), artwork boxes are removed from lists, mini players, headers and Replay, animated cover art is disabled, and media metadata carries no artwork URI. Vector UI icons remain.
 - App label: Juni. Production application ID: `com.nejuni.juni`; dev variant uses `com.nejuni.juni.dev`.
 - The manifest requests `INTERNET` for optional Last.fm scrobbling and lyric translation/romanization. Lyrics are read from the audio file; remote lyric-provider selection and lookup have been removed. Local playback and embedded metadata remain on-device. The phone library scan queries Android MediaStore after checking `READ_MEDIA_AUDIO` (Android 13+) or `READ_EXTERNAL_STORAGE` (older versions); the selected local folder filters those indexed rows rather than recursively reading a SAF tree.
 - The queue uses bounded preparation and batched edits to avoid eagerly creating work for every queued item.

@@ -1,5 +1,6 @@
 package com.nejuni.juni.ui.player
 
+import com.nejuni.juni.ui.theme.JuniThemeState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
@@ -1273,15 +1274,9 @@ fun NowPlayingScreen(
         loadingText = lyricsLoadingText,
         haptics = haptics,
     )
-    // The drawer holding the finished card, set the moment Share is confirmed.
-    // Nothing is drawn here: the picture is a bitmap and a canvas, which is the
-    // phone's to make, so the request is handed down and the sheet comes back
-    // through [PlayerHost.LyricsShareSheet].
-    var lyricsShare by remember { mutableStateOf<LyricsShareRequest?>(null) }
     // The backdrop the lyrics and queue sit on, kept as it draws, so a shared
     // card carries the player's own background rather than a redrawing of it.
     val backdropLayer = rememberGraphicsLayer()
-    val shareScope = rememberCoroutineScope()
     // Whether anything is up over the player: a drawer, a popup, the ⋯ menu.
     // A canvas holds still under them, as it does for the lyrics and the
     // queue — each blurs a still of the player, and a clip playing on behind
@@ -1294,28 +1289,8 @@ fun NowPlayingScreen(
     val overlayOpen = remember {
         derivedStateOf {
             currentMenuOpen() || showAudioPipeline || showCast || showAudioOutput || showVideoQuality ||
-                showListenTogetherMembers || lyricsShare != null || currentLyricsOffsetOpen
+                showListenTogetherMembers || currentLyricsOffsetOpen
         }
-    }
-    val lyricsShareEnabled = lyricsShareAvailable
-    val lyricPicker = rememberLyricsPicker(
-        song = song,
-        lines = lyrics,
-        subLines = lyricsTranslation.subLines,
-        artworkUrl = remoteArt,
-        haptics = haptics,
-        onCard = { request ->
-            shareScope.launch {
-                val backdrop = runCatching { backdropLayer.toImageBitmap() }.getOrNull()
-                lyricsShare = request.copy(backdrop = backdrop)
-            }
-        },
-    )
-    // A pick lives in the lyrics panel. Leaving it any way — the cover in the
-    // header, a swipe, the queue — ends the pick, or its bar stays up over the
-    // main player and keeps the transport hidden (see [SlidingPlayerDeck]).
-    LaunchedEffect(lyricsOpen) {
-        if (!lyricsOpen && lyricPicker.picking) lyricPicker.cancel()
     }
     // Nothing here resets [lyricsOpen] on a track change, deliberately. The
     // panel is a place, not a property of the track: someone reading along who
@@ -1392,12 +1367,6 @@ fun NowPlayingScreen(
     // the queue above — because both are drawn *over* the panel rather than
     // instead of it: back should take away whichever of them is up and leave the
     // lyrics underneath exactly where the reader left them.
-    PlayerBackHandler(enabled = lyricsShare != null) { lyricsShare = null }
-
-    // Backing out of a pick drops the pick, not the panel: somebody who changed
-    // their mind lands on the same verses they started from rather than having
-    // to open the whole panel again.
-    PlayerBackHandler(enabled = lyricPicker.picking) { lyricPicker.cancel() }
 
     // 0 = full sleeve, 1 = queue. Everything that moves reads off this.
     //
@@ -1964,13 +1933,6 @@ fun NowPlayingScreen(
                 onDismiss = onDismissLyricsOffset,
             )
         }
-        lyricsShare?.let { request ->
-            PlayerPlatform.host.LyricsShareSheet(
-                hazeState = playerHaze,
-                request = request,
-                onDismiss = { lyricsShare = null },
-            )
-        }
         MixViewOverlay(hazeState = playerHaze)
     }
 
@@ -2000,8 +1962,7 @@ fun NowPlayingScreen(
         artPx = ART_PX,
         seed = blurSeed,
         currentSelectionOnly = ambient.direct != null,
-        prepare = playerTheme == PlayerTheme.SIMPLE || landscape || tabletArtworkBackdrop ||
-            lyricsOpen || queueOpen || playerPrewarmStage >= 1,
+        prepare = false,
     )
     val blurMix = ambient.mixFor(blurSeed != null)
     val heldBlurAvailable = remember(blurMix) {
@@ -2022,13 +1983,9 @@ fun NowPlayingScreen(
     val directBlur = rememberUpdatedState(ambient.direct != null)
     val fullArtworkBlurContent = remember {
         movableContentOf<Modifier> { backdropModifier ->
-            key(currentBlurSnapKey.value) {
-                FullArtworkBlurBackdrop(
-                    currentFullArtworkBlurImage.value, backdropModifier,
-                    currentBlurMix.value, currentBlurIsOutgoing.value,
-                    immediate = directBlur.value,
-                )
-            }
+            // The blurred cover is gone; the slot stays, as a flat theme-coloured fill, so
+            // every caller keeps the layer it expects to draw into.
+            Box(backdropModifier.background(JuniThemeState.playerBase))
         }
     }
 
@@ -2258,7 +2215,6 @@ fun NowPlayingScreen(
                 FullscreenVideoPlayer(
                     song = song,
                     isPlaying = isPlaying,
-                    artRequest = art.request,
                     rendered = videoRendered,
                     onRenderedChanged = { videoRendered = it },
                     onExitFullscreen = exitFullscreen,
@@ -2469,7 +2425,7 @@ fun NowPlayingScreen(
                                                 shape = landscapeArtShape()
                                                 clip = true
                                             }
-                                            .background(Color.Black),
+                                            .background(JuniThemeState.playerBase),
                                     ) {
                                         if (!videoRendered) VideoLoadingBackdrop(Modifier.fillMaxSize())
                                         MusicVideoSurface(
@@ -2599,16 +2555,6 @@ fun NowPlayingScreen(
                                 lyricsLoadingText
                             },
                             status = lyricsTranslation.status,
-                            picking = lyricPicker.picking,
-                            pickBar = {
-                                LyricsPickBar(
-                                    shareEnabled = lyricPicker.picks.isNotEmpty() &&
-                                        !lyricPicker.overBudget,
-                                    onCancel = lyricPicker.cancel,
-                                    onShare = lyricPicker.share,
-                                    hazeState = queueHaze,
-                                )
-                            },
                             romanizationToggle = {
                                 RomanizationToggleButton(
                                     state = lyricsTranslation.romanizationState,
@@ -2649,11 +2595,6 @@ fun NowPlayingScreen(
                                     onRevealControls = {},
                                     onHideControls = {},
                                     translationProgress = particleProgress,
-                                    canPick = lyricsShareEnabled,
-                                    picking = lyricPicker.picking,
-                                    picked = lyricPicker.picks,
-                                    onPickLine = lyricPicker.pick,
-                                    onTogglePick = lyricPicker.toggle,
                                     centerFocus = true,
                                     modifier = Modifier.fillMaxSize(),
                                 )
@@ -2691,7 +2632,7 @@ fun NowPlayingScreen(
                     .fillMaxSize()
                     .onSizeChanged { playerBounds = it }
                     .then(dockHost)
-                    .background(Color.Black),
+                    .background(JuniThemeState.playerBase),
             ) {
                 // Three themes, one rule between them: a full-screen Spotify Canvas
                 // is its own backdrop until a panel opens.
@@ -2709,9 +2650,10 @@ fun NowPlayingScreen(
                 // Default: the artwork's own mesh under the main player, with the
                 // blurred cover fading in over it for the lyrics and queue, which
                 // have no sleeve for a mesh to carry on from.
-                val legacyMeshBackdrop = !tabletArtworkBackdrop && !spotifyCanvasPresentation &&
-                    playerTheme == PlayerTheme.LEGACY
-                val artworkMeshBackdrop = !tabletArtworkBackdrop && playerTheme == PlayerTheme.DEFAULT
+                // No artwork-driven backdrop of any kind any more: the player and its
+                // lyrics and queue panels stand on the selected theme's own colour.
+                val legacyMeshBackdrop = false
+                val artworkMeshBackdrop = false
                 val fullArtworkBackdropAlpha by animateFloatAsState(
                     targetValue = if (
                         !legacyMeshBackdrop &&
@@ -2731,6 +2673,7 @@ fun NowPlayingScreen(
                 Box(
                     Modifier
                         .fillMaxSize()
+                        .background(JuniThemeState.playerBase)
                         .recordBackdrop(backdropLayer)
                         .hazeSource(playerHaze, zIndex = -1f),
                 ) {
@@ -2974,8 +2917,7 @@ fun NowPlayingScreen(
                 // A subview replaces that hero with the blurred artwork backdrop, so it gets
                 // only a modest floor rather than an opaque status-bar surface.
                 val playerSubviewOpen = lyricsOpen || queueOpen || lyricsOffsetOpen ||
-                    showAudioPipeline || showCast || showAudioOutput || showVideoQuality ||
-                    lyricsShare != null
+                    showAudioPipeline || showCast || showAudioOutput || showVideoQuality
                 val topGradientAlpha = if (playerSubviewOpen) {
                     maxOf(artworkStatusScrimAlpha, SUBVIEW_STATUS_SCRIM_MIN_ALPHA)
                 } else {
@@ -3072,8 +3014,8 @@ fun NowPlayingScreen(
                                         canDrawArea = { true }
                                         mask = Brush.verticalGradient(
                                             0.00f to Color.Transparent,
-                                            SPOTIFY_DECK_TOP_FADE_FRACTION to Color.Black,
-                                            1.00f to Color.Black,
+                                            SPOTIFY_DECK_TOP_FADE_FRACTION to JuniThemeState.playerBase,
+                                            1.00f to JuniThemeState.playerBase,
                                         )
                                     }
                                 },
@@ -3098,7 +3040,7 @@ fun NowPlayingScreen(
                     Box(
                         Modifier.matchParentSize()
                             .graphicsLayer { alpha = spotifyCanvasDim.value }
-                            .background(Color.Black),
+                            .background(JuniThemeState.playerBase),
                     )
                 }
 
@@ -3453,7 +3395,7 @@ fun NowPlayingScreen(
                         // the header's height, as every list shows one — see
                         // [trackArtSize] — and the credits start past it.
                         val thumbWidth = if (videoMode && !squareVideo) THUMB_SIZE * (16f / 9f) else THUMB_SIZE
-                        fun titleStart(): Dp = lerp(0.dp, thumbWidth + 12.dp, p())
+                        fun titleStart(): Dp = if (videoMode) lerp(0.dp, thumbWidth + 12.dp, p()) else 0.dp
 
                         // How far down the *screen* the sleeve's bottom edge sits, which
                         // is where the full-bleed banner has to stop for the credits
@@ -3759,79 +3701,6 @@ fun NowPlayingScreen(
                                 // up into that edge as it collapses.
                                 .artworkBottomFade(::sleeveShown, ::stillFadeFraction),
                         ) {
-                            // Empty state lives on this tile, not the AsyncImage: a
-                            // background *and* a painter both trying to fill the same
-                            // clipped shape is what read as two overlapping squares
-                            // whenever there was nothing to paint. One layer, one square.
-                            //
-                            // Kept at the card's place and size however much of the
-                            // banner the sleeve is standing in for: a placeholder is a
-                            // card or it is nothing, and blown out to the banner it
-                            // would only tint the top third of the screen. Under the
-                            // cover, which hides it the moment there is one.
-                            Box(
-                                modifier = Modifier
-                                    // As wide as the sleeve, for the same reason the
-                                    // sleeve is as wide as its box: right to left.
-                                    .layout { measurable, constraints ->
-                                        val card = towardsDock(cardRect(), dockFrame.miniInBox)
-                                        val sleeve = dockFrame.sleeve
-                                        val placeable = measurable.measure(
-                                            Constraints.fixed(card.width.roundToInt(), card.height.roundToInt()),
-                                        )
-                                        layout(constraints.maxWidth, 0) {
-                                            placeable.place(
-                                                (card.left - sleeve.left).roundToInt(),
-                                                (card.top - sleeve.top).roundToInt(),
-                                            )
-                                        }
-                                    }
-                                    .graphicsLayer {
-                                        // The card's own shrink and nudge, where the
-                                        // sleeve around it is not taking them.
-                                        val share = bannerShare()
-                                        val idle = cardScale()
-                                        val t = dockT()
-                                        val scale = if (t >= 1f) {
-                                            idle / (idle + (1f - idle) * share)
-                                        } else {
-                                            (1f + (idle - 1f) * t) / (1f + (idle + (1f - idle) * share - 1f) * t)
-                                        }
-                                        scaleX = scale
-                                        scaleY = scale
-                                        translationX = swipeSettle.value * (1f - p()) * share * t
-                                        // Its own corners only once it is smaller than
-                                        // the sleeve; as the whole card it takes the
-                                        // sleeve's clip, as it always did.
-                                        shape = TileShape
-                                        clip = share > 0f
-                                    }
-                                    .drawWithContent {
-                                        // A live hero is behind this sleeve. AutoMix makes the
-                                        // sleeve visible again for the incoming still, not its
-                                        // square empty-state tile over the outgoing video.
-                                        if (!heroMode || pair?.liveOutgoing != true || stillTakesOver() || gesturePair != null) {
-                                            drawRect(Color.Black.copy(alpha = 0.18f))
-                                            drawContent()
-                                        }
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (!coverLoaded() && (!canvasRendered || gesturePair != null)) {
-                                    Icon(
-                                        imageVector = JuniIcons.MusicNote,
-                                        contentDescription = null,
-                                        tint = Color.White.copy(alpha = 0.35f),
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .graphicsLayer {
-                                                val scale = 1f - 0.5f * p()
-                                                scaleX = scale
-                                                scaleY = scale
-                                            },
-                                    )
-                                }
-                            }
                             if (gesturePair != null) {
                                 AutoMixGestureCover(art, autoMixFrames, gesturePair) {
                                     gesturePair.gestureOutgoing?.image ?: still()?.takeIf { CanvasStills.fresh }?.image
@@ -4253,45 +4122,11 @@ fun NowPlayingScreen(
                                     )
                                     Spacer(Modifier.width(8.dp))
                                 }
-                                // While the lyrics are up the menu glyph becomes the share
-                                // entry: the same pick mode a long-press on a line opens,
-                                // only on phones where a card can actually be made. While
-                                // picking it is the way back out again — the bar below
-                                // already holds Share.
-                                // Only once the sleeve has fully collapsed: the moment it starts
-                                // coming back the glyph is the menu again.
-                                // And only while the half player under the lyrics is tucked
-                                // away: with it up, the screen is the player again and the
-                                // glyph is its menu. A pick in progress keeps its Close
-                                // whichever way the controls are.
-                                val lyricsShareGlyphVisible = lyricsOpen && collapseDone && lyricsShareEnabled &&
-                                    !lyrics.isNullOrEmpty() && (!lyricsControlsOpen || lyricPicker.picking)
                                 CircleGlyph(
-                                    icon = when {
-                                        showRevertCue -> Icons.AutoMirrored.Rounded.Undo
-                                        lyricsShareGlyphVisible && lyricPicker.picking -> Icons.Rounded.Close
-                                        lyricsShareGlyphVisible -> Icons.Rounded.IosShare
-                                        else -> Icons.Rounded.MoreHoriz
-                                    },
-                                    contentDescription = stringResource(
-                                        when {
-                                            showRevertCue -> Res.string.more
-                                            lyricsShareGlyphVisible && lyricPicker.picking -> Res.string.cancel
-                                            lyricsShareGlyphVisible -> Res.string.share
-                                            else -> Res.string.more
-                                        },
-                                    ),
-                                    onClick = when {
-                                        showRevertCue -> onOpenMenu
-                                        lyricsShareGlyphVisible && lyricPicker.picking -> lyricPicker.cancel
-                                        lyricsShareGlyphVisible -> lyricPicker.beginPicking
-                                        else -> onOpenMenu
-                                    },
-                                    haptic = if (lyricsShareGlyphVisible && !showRevertCue) {
-                                        Haptic.Select
-                                    } else {
-                                        Haptic.Tap
-                                    },
+                                    icon = if (showRevertCue) Icons.AutoMirrored.Rounded.Undo else Icons.Rounded.MoreHoriz,
+                                    contentDescription = stringResource(Res.string.more),
+                                    onClick = onOpenMenu,
+                                    haptic = Haptic.Tap,
                                     modifier = Modifier.menuAnchor(),
                                 )
                             }
@@ -4338,11 +4173,6 @@ fun NowPlayingScreen(
                                         onHideControls = { lyricsControlsOpen = false },
                                         translationProgress = particleProgress,
                                         onScrollingChange = { lyricsScrolling = it },
-                                        canPick = lyricsShareEnabled,
-                                        picking = lyricPicker.picking,
-                                        picked = lyricPicker.picks,
-                                        onPickLine = lyricPicker.pick,
-                                        onTogglePick = lyricPicker.toggle,
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                 }
@@ -4365,7 +4195,7 @@ fun NowPlayingScreen(
                                 animationSpec = tween(if (translateShown) 220 else 160),
                                 label = "translateFade",
                             )
-                            if (translateFade > 0.01f && !lyricPicker.picking) {
+                            if (translateFade > 0.01f) {
                                 Box(
                                     modifier = Modifier
                                         .align(Alignment.BottomStart)
@@ -4392,20 +4222,6 @@ fun NowPlayingScreen(
                                         onClick = lyricsTranslation.toggleTranslation,
                                     )
                                 }
-                            }
-                            // The bar arrives and leaves without a transition of its own:
-                            // it is an instruction over the words, and one that has to
-                            // be legible the instant it is on. Anything that animated
-                            // would be over the reader's first pick anyway.
-                            if (lyricPicker.picking) {
-                                LyricsPickBar(
-                                    shareEnabled = lyricPicker.picks.isNotEmpty() &&
-                                        !lyricPicker.overBudget,
-                                    onCancel = lyricPicker.cancel,
-                                    onShare = lyricPicker.share,
-                                    hazeState = queueHaze,
-                                    modifier = Modifier.align(Alignment.BottomCenter),
-                                )
                             }
                         }
 
@@ -4502,8 +4318,7 @@ fun NowPlayingScreen(
                         // as it is on, and a scroll that would reveal it is refused
                         // (see [LyricsPanel]'s bottom-half tap), so nothing brings the
                         // player back under somebody choosing lines.
-                        visible = !lyricPicker.picking &&
-                            (!lyricsOpen || lyricsControlsOpen) &&
+                        visible = (!lyricsOpen || lyricsControlsOpen) &&
                             (!queueOpen || (queueControlsOpen && !queueSelection.active)) &&
                             (!spotifyCanvasPresentation || spotifyCanvasControlsOpen || mixing),
                         reveal = playerDeckReveal,
@@ -4626,8 +4441,7 @@ fun NowPlayingScreen(
                             onPrevious = onPrevious,
                             onPlayPause = onPlayPause,
                             onNext = onNext,
-                            animationsActive = !lyricPicker.picking &&
-                                (!lyricsOpen || lyricsControlsOpen) &&
+                            animationsActive = (!lyricsOpen || lyricsControlsOpen) &&
                                 (!queueOpen || queueControlsOpen) &&
                                 (!spotifyCanvasPresentation || spotifyCanvasControlsOpen || mixing),
                         )

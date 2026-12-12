@@ -51,7 +51,6 @@ import com.nejuni.juni.ui.player.ThinSlider
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
 import com.nejuni.juni.data.model.LikeStatus
 import com.nejuni.juni.data.model.ROW_ART_PX
 import com.nejuni.juni.data.model.Song
@@ -667,17 +666,6 @@ internal fun SheetTrackHeader(
             .padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AsyncImage(
-            model = song.artworkAt(ROW_ART_PX),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .trackArtSize(52.dp, song.isVideo)
-                .clip(RoundedCornerShape(8.dp))
-                .thumbnailBorder(RoundedCornerShape(8.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant),
-        )
-        Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             if (title == null) {
                 ExplicitSongTitle(

@@ -171,18 +171,6 @@ interface PlayerHost {
     @Composable
     fun rememberPlayerFrost(): PlayerFrost? = null
 
-    /**
-     * Whether lines can be put on a share card here. False hides the pick mode
-     * altogether rather than offering a mode with nowhere to put its result.
-     */
-    val lyricsShareAvailable: Boolean get() = false
-
-    /**
-     * The picked lines, drawn as a picture this platform can write out and send.
-     * Absent, and so never called, where [lyricsShareAvailable] is false.
-     */
-    @Composable
-    fun LyricsShareSheet(hazeState: HazeState, request: LyricsShareRequest, onDismiss: () -> Unit) = Unit
 }
 
 private val NoCast = MutableStateFlow(CastUi())

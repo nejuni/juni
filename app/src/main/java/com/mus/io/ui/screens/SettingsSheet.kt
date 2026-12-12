@@ -1,5 +1,13 @@
 package com.nejuni.juni.ui.screens
 
+import com.nejuni.juni.ui.theme.ThemePreset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.AnimatedVisibility
 import com.nejuni.juni.ui.icons.SfIcons
 import android.content.Context
 import androidx.annotation.StringRes
@@ -142,8 +150,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.SingletonImageLoader
-import coil3.compose.AsyncImage
 import com.nejuni.juni.ui.components.JuniGlassBackdrop
 import com.nejuni.juni.ui.components.LiquidPillButton
 import com.nejuni.juni.ui.components.LiquidSegmentedControl
@@ -174,7 +180,6 @@ import com.nejuni.juni.playback.AudioOutputStatus
 import com.nejuni.juni.playback.audio.bitperfect.BitPerfectOutput
 import com.nejuni.juni.R
 import com.nejuni.juni.data.settings.ThemeMode
-import com.nejuni.juni.data.settings.AppFont
 import com.nejuni.juni.data.settings.PlayerTheme
 import com.nejuni.juni.data.stats.Backup
 import com.nejuni.juni.ui.player.fullBleedArtworkAvailable
@@ -257,8 +262,7 @@ fun SettingsScreen(
     val lastfmEnabled by AppSettings.lastfmEnabled.collectAsStateWithLifecycle()
     val lastfmUsername by AppSettings.lastfmUsername.collectAsStateWithLifecycle()
     val syncedLyrics by AppSettings.syncedLyrics.collectAsStateWithLifecycle()
-    val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
-    val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
+    val themePreset by AppSettings.themePreset.collectAsStateWithLifecycle()
     val sessionId by AppSettings.audioSessionId.collectAsStateWithLifecycle()
     val outputPcmMode by AppSettings.outputPcmMode.collectAsStateWithLifecycle()
     val preferUsbDac by AppSettings.preferUsbDac.collectAsStateWithLifecycle()
@@ -713,19 +717,112 @@ fun SettingsScreen(
                 )
             }
             val themeTitle = stringResource(R.string.theme)
-            row(themeTitle, "pure liquid", "dark mode", "light mode") {
+            row(
+                themeTitle,
+                "pure liquid", "dark mode", "light mode", "gruvbox", "catppuccin", "dracula", "one dark",
+                "rose pine", "solarized", "tokyo night", "kanagawa", "frosty", "black", "white", "color",
+            ) {
+                var themeExpanded by rememberSaveable { mutableStateOf(false) }
+                val chevronRotation by animateFloatAsState(
+                    targetValue = if (themeExpanded) 180f else 0f,
+                    animationSpec = tween(220),
+                    label = "themeChevron",
+                )
                 SettingsRow(
-                    icon = Icons.Rounded.Brightness4,
+                    icon = Icons.Rounded.Palette,
                     title = themeTitle,
-                    subtitle = "Pure Liquid Glass",
-                    badge = "Pure Liquid",
+                    onClick = { themeExpanded = !themeExpanded },
+                    trailing = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(12.dp)
+                                    .clip(CircleShape)
+                                    .background(themePreset.dot),
+                            )
+                            Text(
+                                themePreset.label,
+                                color = PureLiquidTokens.fg4(glassConfig.dark),
+                                fontSize = 15.sp,
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.ExpandMore,
+                                contentDescription = null,
+                                tint = PureLiquidTokens.fg4(glassConfig.dark),
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .graphicsLayer { rotationZ = chevronRotation },
+                            )
+                        }
+                    },
                 )
-                SegmentedControl(
-                    options = ThemeMode.entries.map { it.localizedLabel() },
-                    selectedIndex = ThemeMode.entries.indexOf(theme),
-                    onSelect = { AppSettings.setThemeMode(ThemeMode.entries[it]) },
-                    modifier = Modifier.padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
-                )
+                AnimatedVisibility(
+                    visible = themeExpanded,
+                    enter = expandVertically(tween(240)) + fadeIn(tween(200)),
+                    exit = shrinkVertically(tween(200)) + fadeOut(tween(140)),
+                ) {
+                    FlowRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = ROW_INSET, end = ROW_INSET, top = 4.dp, bottom = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ThemePreset.entries.forEach { preset ->
+                            val selected = preset == themePreset
+                            // Each pill is tinted by its own accent, so the list reads as a
+                            // swatch card while the current selection stays obvious.
+                            val tint = PureLiquidTokens.accent(glassConfig.dark)
+                            Row(
+                                modifier = Modifier
+                                    .clip(PureLiquidTokens.pillShape)
+                                    .background(
+                                        if (selected) {
+                                            PureLiquidTokens.pillBg(tint, active = true, config = glassConfig)
+                                        } else {
+                                            PureLiquidTokens.fg(glassConfig.dark)
+                                                .copy(alpha = if (glassConfig.dark) 0.08f else 0.06f)
+                                        },
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (selected) {
+                                            PureLiquidTokens.pillBorder(tint, active = true, config = glassConfig)
+                                        } else {
+                                            PureLiquidTokens.fg(glassConfig.dark)
+                                                .copy(alpha = if (glassConfig.dark) 0.14f else 0.12f)
+                                        },
+                                        PureLiquidTokens.pillShape,
+                                    )
+                                    .clickable { AppSettings.setThemePreset(preset) }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(12.dp)
+                                        .clip(CircleShape)
+                                        .background(preset.dot),
+                                )
+                                Text(
+                                    preset.label,
+                                    color = if (selected) {
+                                        PureLiquidTokens.pillText(tint, active = true, config = glassConfig)
+                                    } else {
+                                        PureLiquidTokens.fg(glassConfig.dark)
+                                    },
+                                    fontSize = 15.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
             }
             val glassPct = (glassLevel * 100f).roundToInt()
             row("Liquid Glass intensity", "glass", "opacity", "translucency", "intensity") {
@@ -1010,16 +1107,6 @@ fun SettingsScreen(
                     )
                 }
             }
-            val fontTitle = stringResource(R.string.font)
-            row(fontTitle, "typeface", "sf pro", "legacy") {
-                SettingsRow(
-                    icon = SfIcons.Font,
-                    title = fontTitle,
-                    subtitle = appFont.description(),
-                    value = appFont.localizedLabel(),
-                    onClick = { onOpenChoice(SettingsChoiceKind.FONT) },
-                )
-            }
             val reduceAnimationTitle = stringResource(R.string.reduce_animation)
             row(reduceAnimationTitle, "motion") {
                 SettingsRow(
@@ -1162,20 +1249,6 @@ fun SettingsScreen(
                         )
                     },
                     onClick = { AppSettings.setShowTotalDuration(!showTotalDuration) },
-                )
-            }
-            val playerThemeTitle = stringResource(R.string.player_theme)
-            row(playerThemeTitle, "background", "player", "mesh", "gradient", "legacy", "simple", "blur") {
-                SettingsRow(
-                    icon = SfIcons.Gradient,
-                    title = playerThemeTitle,
-                    subtitle = playerTheme.description(),
-                )
-                SegmentedControl(
-                    options = PlayerTheme.entries.map { it.localizedLabel() },
-                    selectedIndex = PlayerTheme.entries.indexOf(playerTheme),
-                    onSelect = { AppSettings.setPlayerTheme(PlayerTheme.entries[it]) },
-                    modifier = Modifier.padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
                 )
             }
             val syncedLyricsTitle = stringResource(R.string.synced_lyrics)
@@ -1342,22 +1415,6 @@ fun SettingsScreen(
             }
         }
 
-        if (shows(SettingsCategory.STORAGE)) SearchableSettingsGroup(search, header = stringResource(R.string.storage)) {
-            val clearImageCacheTitle = stringResource(R.string.clear_image_cache)
-            row(clearImageCacheTitle, "cache", "artwork", "free space") {
-                SettingsRow(
-                    icon = SfIcons.DeleteSweep,
-                    title = clearImageCacheTitle,
-                    subtitle = stringResource(R.string.clear_image_cache_subtitle),
-                    onClick = {
-                        val loader = SingletonImageLoader.get(context)
-                        loader.memoryCache?.clear()
-                        loader.diskCache?.clear()
-                        Toast.makeText(context, context.getString(R.string.image_cache_cleared), Toast.LENGTH_SHORT).show()
-                    },
-                )
-            }
-        }
 
         if (shows(SettingsCategory.YOUR_DATA)) SearchableSettingsGroup(search, header = stringResource(R.string.your_data)) {
             val replayTitle = stringResource(R.string.replay)
@@ -1632,23 +1689,6 @@ private fun PlayerTheme.description(): String = stringResource(
         PlayerTheme.DEFAULT -> R.string.player_theme_default_subtitle
         PlayerTheme.LEGACY -> R.string.player_theme_legacy_subtitle
         PlayerTheme.SIMPLE -> R.string.player_theme_simple_subtitle
-    },
-)
-
-@Composable
-private fun AppFont.localizedLabel(): String = stringResource(
-    when (this) {
-        AppFont.DEFAULT -> R.string.font_default
-        AppFont.LEGACY -> R.string.font_legacy
-    },
-)
-
-/** The typeface each [AppFont] sets, named under its label. */
-@Composable
-private fun AppFont.description(): String = stringResource(
-    when (this) {
-        AppFont.DEFAULT -> R.string.font_default_subtitle
-        AppFont.LEGACY -> R.string.font_legacy_subtitle
     },
 )
 
@@ -2263,7 +2303,6 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
 /** The settings whose options are a page of their own — see [SettingsChoicePage]. */
 enum class SettingsChoiceKind(@param:StringRes val title: Int) {
     BIT_PERFECT(R.string.bit_perfect_output),
-    FONT(R.string.font),
 }
 
 /** The main page's list of categories: a glyph and a name each, and a chevron into it. */
@@ -2322,20 +2361,6 @@ fun SettingsChoicePage(
                     // Leaving the mode needs no warning; entering it hands
                     // volume to the DAC, at full scale.
                     if (mode == BitPerfectMode.OFF) AppSettings.setBitPerfectMode(mode) else onConfirmBitPerfect(mode)
-                }
-            }
-
-            SettingsChoiceKind.FONT -> {
-                val selected by AppSettings.appFont.collectAsStateWithLifecycle()
-                ChoiceGroup(
-                    options = AppFont.entries,
-                    selected = selected,
-                    label = { it.localizedLabel() },
-                    detail = { it.description() },
-                    footer = stringResource(R.string.font_footer),
-                ) { font ->
-                    AppSettings.setAppFont(font)
-                    onChosen()
                 }
             }
         }

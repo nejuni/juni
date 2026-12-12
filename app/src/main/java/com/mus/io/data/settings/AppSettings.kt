@@ -1,5 +1,6 @@
 package com.nejuni.juni.data.settings
 
+import com.nejuni.juni.ui.theme.ThemePreset
 import android.content.Context
 import android.content.SharedPreferences
 import android.net.ConnectivityManager
@@ -56,13 +57,6 @@ enum class BitPerfectMode {
 enum class ThemeMode(val label: String) {
     SYSTEM("System"), LIGHT("Light"), DARK("Dark")
 }
-
-/**
- * How the app's SF Pro Display is set. [DEFAULT] draws each weight one cut
- * lighter and spaces it to Apple Music's own screens; [LEGACY] is the cut the
- * app shipped with before that, every weight its own and spaced tight.
- */
-enum class AppFont { DEFAULT, LEGACY }
 
 /**
  * Which of the equaliser's two tabs is driving the sound.
@@ -238,8 +232,9 @@ object AppSettings {
 
     val playbackSpeed = MutableStateFlow(1.0f)
     val themeMode = MutableStateFlow(ThemeMode.DARK)
-    val appFont = MutableStateFlow(AppFont.DEFAULT)
 
+    /** The colour theme picked in Settings. Supersedes [themeMode], which only seeds it on first run. */
+    val themePreset = MutableStateFlow(ThemePreset.PURE_LIQUID)
     /** Keep playing similar music once the queue runs out. */
     val autoplay = MutableStateFlow(true)
 
@@ -498,9 +493,21 @@ object AppSettings {
         themeMode.value = runCatching {
             ThemeMode.valueOf(prefs.getString(KEY_THEME, ThemeMode.DARK.name) ?: ThemeMode.DARK.name)
         }.getOrDefault(ThemeMode.DARK)
-        appFont.value = runCatching {
-            AppFont.valueOf(prefs.getString(KEY_APP_FONT, AppFont.DEFAULT.name) ?: AppFont.DEFAULT.name)
-        }.getOrDefault(AppFont.DEFAULT)
+        themePreset.value = if (prefs.contains(KEY_THEME_PRESET)) {
+            ThemePreset.fromName(prefs.getString(KEY_THEME_PRESET, null))
+        } else {
+            // First launch with the theme picker: carry over the old Light/Dark/System choice.
+            when (themeMode.value) {
+                ThemeMode.LIGHT -> ThemePreset.PURE_LIQUID_LIGHT
+                ThemeMode.DARK -> ThemePreset.PURE_LIQUID
+                ThemeMode.SYSTEM -> {
+                    val night = android.content.res.Resources.getSystem().configuration.uiMode and
+                        android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
+                        android.content.res.Configuration.UI_MODE_NIGHT_YES
+                    if (night) ThemePreset.PURE_LIQUID else ThemePreset.PURE_LIQUID_LIGHT
+                }
+            }
+        }
         reduceAnimation.value = prefs.getBoolean(KEY_REDUCE_ANIMATION, false)
         reduceDynamicBlur.value = prefs.getBoolean(KEY_REDUCE_BLUR, false)
         disableBlendEffects.value = prefs.getBoolean(KEY_DISABLE_BLEND_EFFECTS, false)
@@ -755,14 +762,14 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_NERD_STATS, value).apply()
     }
 
+    fun setThemePreset(value: ThemePreset) {
+        themePreset.value = value
+        prefs.edit().putString(KEY_THEME_PRESET, value.name).apply()
+    }
+
     fun setThemeMode(value: ThemeMode) {
         themeMode.value = value
         prefs.edit().putString(KEY_THEME, value.name).apply()
-    }
-
-    fun setAppFont(value: AppFont) {
-        appFont.value = value
-        prefs.edit().putString(KEY_APP_FONT, value.name).apply()
     }
 
     fun setReduceAnimation(value: Boolean) {
@@ -1126,7 +1133,7 @@ object AppSettings {
     private const val KEY_EQ_BANDS = "equalizer_bands"
     private const val KEY_SPEED = "playback_speed"
     private const val KEY_THEME = "theme_mode"
-    private const val KEY_APP_FONT = "app_font"
+    private const val KEY_THEME_PRESET = "theme_preset"
     private const val KEY_AUTOPLAY = "autoplay"
     private const val KEY_SHUFFLE_ENABLED = "shuffle_enabled"
     private const val KEY_REPEAT_MODE = "repeat_mode"

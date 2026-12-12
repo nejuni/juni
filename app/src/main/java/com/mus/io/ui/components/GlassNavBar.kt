@@ -52,7 +52,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
 import com.nejuni.juni.R
 import com.nejuni.juni.data.model.ROW_ART_PX
 import com.nejuni.juni.data.model.Song
@@ -372,24 +371,6 @@ private fun GlassNowPlaying(
                     bottom = 4.dp,
                 ),
         ) {
-            val artWidth = ACCESSORY_ART_SIZE
-            Box(
-                modifier = Modifier
-                    .size(width = artWidth, height = ACCESSORY_ART_SIZE)
-                    // Whichever of the two densities is on screen is the one
-                    // the player flies to: only one is composed at rest.
-                    .playerDockArt(dock, ACCESSORY_ART_CORNER)
-                    .clip(RoundedCornerShape(ACCESSORY_ART_CORNER))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-            ) {
-                AsyncImage(
-                    model = song.thumbnailUrl?.artworkAt(ROW_ART_PX),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-            Spacer(Modifier.width(if (isInline) 8.dp else 9.dp))
             // Title and artist at both densities, as Apple Music has them, in its
             // small, openly spaced type (see [ACCESSORY_TITLE_SIZE]). The inline
             // row shares its width with the tab pill and the Search circle, so
@@ -468,14 +449,14 @@ private val INLINE_LIFT = 7.dp
 
 /**
  * The accessory's type, measured off Apple's, collapsed and expanded alike:
- * 13pt over 12pt, set looser than the scale's 16 and 14 as SF Pro Text spaces
+ * 13pt over 12pt, set looser than the scale's 16 and 14 to preserve label hierarchy
  * these sizes — the title less so than measured, tuned by eye on device: in
  * Semibold +0.4 read loose and the cut's own spacing tight.
  */
 private val ACCESSORY_TITLE_SIZE = 13.sp
 
 /**
- * W700, which in this app's family draws the Semibold cut (see SFProDisplay):
+ * W700, which the platform system font draws as a bold weight:
  * Apple's accessory sets its title in Semibold, and the scale's W600 — the
  * Medium cut — read thin at 13sp.
  */

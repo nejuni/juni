@@ -1,5 +1,6 @@
 package com.nejuni.juni.ui.components
 
+import com.nejuni.juni.ui.theme.JuniThemeState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -89,4 +90,4 @@ private const val LIVE_FROST_INPUT_SCALE = 0.10f
 const val MENU_FROST_ALPHA = 0.80f
 
 /** The menu panel's charcoal, and the player's — which is dark whatever the theme. */
-val MenuFrostDark = Color(0xFF1C1C1E)
+val MenuFrostDark: Color get() = JuniThemeState.playerFrost

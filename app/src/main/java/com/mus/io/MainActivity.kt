@@ -187,6 +187,7 @@ import com.nejuni.juni.ui.components.FrostedTopBar
 import com.nejuni.juni.ui.components.LocalAppBackdrop
 import com.nejuni.juni.ui.components.LocalLiquidGlassEnabled
 import com.nejuni.juni.ui.theme.JuniGlassConfig
+import com.nejuni.juni.ui.theme.JuniThemeState
 import com.nejuni.juni.ui.theme.LocalJuniGlassConfig
 import com.nejuni.juni.ui.components.backdrop.backdrops.LayerBackdrop
 import com.nejuni.juni.ui.components.backdrop.backdrops.layerBackdrop
@@ -253,7 +254,6 @@ import com.nejuni.juni.ui.festive.DiwaliGate
 import com.nejuni.juni.ui.festive.DiwaliGreetingScreen
 import com.nejuni.juni.ui.replay.ReplayScreen
 import com.nejuni.juni.ui.replay.cards
-import com.nejuni.juni.ui.replay.ReplayShareSheet
 import com.nejuni.juni.ui.replay.ReplayStories
 import com.nejuni.juni.ui.replay.ReplayStoryPage
 import com.nejuni.juni.ui.replay.rememberReplayState
@@ -308,8 +308,7 @@ class MainActivity : AppCompatActivity() {
         MusicLink.consume(intent)
         val isDirectAppLaunch = intent.action == Intent.ACTION_MAIN && intent.data == null
         setContent {
-            val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
-            val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
+            val themePreset by AppSettings.themePreset.collectAsStateWithLifecycle()
             val liquidGlassEnabled by AppSettings.liquidGlass.collectAsStateWithLifecycle()
             val glassLevel by AppSettings.glassLevel.collectAsStateWithLifecycle()
             val pillColorStrength by AppSettings.pillColorStrength.collectAsStateWithLifecycle()
@@ -325,13 +324,13 @@ class MainActivity : AppCompatActivity() {
             LaunchedEffect(performanceRefreshRate, composeView) {
                 applyRefreshRatePreference(performanceRefreshRate, composeView)
             }
-            val darkTheme = when (theme) {
-                ThemeMode.SYSTEM -> isSystemInDarkTheme()
-                ThemeMode.LIGHT -> false
-                ThemeMode.DARK -> true
-            }
+            val darkTheme = themePreset.dark
+            // Ahead of everything below that reads the tokens; the glass config
+            // provided next changes with the preset and recomposes the tree.
+            remember(themePreset) { JuniThemeState.palette = themePreset.palette }
             val juniGlassConfig = remember(
                 darkTheme,
+                themePreset,
                 glassLevel,
                 pillColorStrength,
                 disableAllAnimations,
@@ -353,7 +352,7 @@ class MainActivity : AppCompatActivity() {
                     lowRamMode = lowRamMode,
                 )
             }
-            juniTheme(darkTheme = darkTheme, font = appFont) {
+            juniTheme(darkTheme = darkTheme, palette = themePreset.palette) {
                 // The glass surfaces sample this layer, and a layer records only
                 // what is drawn into it — which, for bit, is a page that
                 // paints no background of its own. Everywhere a page is not
@@ -570,9 +569,6 @@ private fun juniApp(
     // category cards ask it to start at their matching ranked section.
     var replayLandingPage by rememberSaveable { mutableStateOf(ReplayStoryPage.INTRO) }
     var replayStory by rememberSaveable { mutableStateOf<ReplayStoryPage?>(null) }
-    var showReplayShare by rememberSaveable { mutableStateOf(false) }
-    /** Which story card the share sheet is for, or null for the whole Replay. */
-    var replaySharePage by rememberSaveable { mutableStateOf<ReplayStoryPage?>(null) }
 
     var confirmBitPerfect by remember { mutableStateOf<BitPerfectMode?>(null) }
     var confirmFixedVolume by remember { mutableStateOf(false) }
@@ -1354,11 +1350,11 @@ private fun juniApp(
     // picture, so they cannot disagree. Read while any of them is on screen —
     // which includes the Library tab, since the cards live at the top of it.
     // See [rememberReplayState].
-    val replayOpen = route == AppRoute.Replay || replayStory != null || showReplayShare ||
+    val replayOpen = route == AppRoute.Replay || replayStory != null ||
         (selectedTab == TAB_LIBRARY && detail == null && route == null)
     val (replay, setReplayPeriod) = rememberReplayState(
         active = replayOpen,
-        pageOpen = route == AppRoute.Replay || replayStory != null || showReplayShare,
+        pageOpen = route == AppRoute.Replay || replayStory != null,
     )
 
     val performQueueBulkAction: suspend (List<Song>, QueueBulkAction) -> Boolean = { songs, action ->
@@ -1676,8 +1672,7 @@ private fun juniApp(
         // to draw them from — otherwise back would spend a step closing
         // something that never appeared.
         val replayDrawable = replay.summary?.isEmpty == false
-        BackHandler(enabled = replayDrawable && replayStory != null && !showReplayShare) { replayStory = null }
-        BackHandler(enabled = replayDrawable && showReplayShare) { showReplayShare = false }
+        BackHandler(enabled = replayDrawable && replayStory != null) { replayStory = null }
 
         // On a tablet the page and the player stand side by side rather than
         // one over the other: everything a phone stacks in a single column —
@@ -1817,10 +1812,6 @@ private fun juniApp(
                                 },
                                 onOpenAlbum = { id, title, artist, art ->
                                     openByName(id, title, artist, BrowseType.ALBUM, art)
-                                },
-                                onShare = {
-                                    replaySharePage = null
-                                    showReplayShare = true
                                 },
                                 contentPadding = listPadding,
                                 listState = replayListState,
@@ -2849,35 +2840,7 @@ private fun juniApp(
                     summary = summary,
                     start = start,
                     onClose = { replayStory = null },
-                    onShare = { card ->
-                        replaySharePage = card
-                        showReplayShare = true
-                    },
-                    paused = showReplayShare,
                 )
-            }
-        }
-
-        // ---- Share the Replay ----
-        if (showReplayShare) {
-            replay.summary?.takeUnless { it.isEmpty }?.let { summary ->
-                ModalBottomSheet(
-                    onDismissRequest = { showReplayShare = false },
-                    // Straight to full height. The sheet is a picture and two
-                    // buttons, and half-open it showed the picture with both
-                    // buttons below the fold — a sheet whose only two controls
-                    // need a drag to reach.
-                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                    containerColor = MaterialTheme.colorScheme.background,
-                ) {
-                    ReplayShareSheet(
-                        summary = summary,
-                        holder = "",
-                        memberSince = replay.memberSince,
-                        page = replaySharePage,
-                        onDismiss = { showReplayShare = false },
-                    )
-                }
             }
         }
 

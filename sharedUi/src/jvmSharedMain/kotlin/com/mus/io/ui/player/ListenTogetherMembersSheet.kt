@@ -32,7 +32,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
 import com.nejuni.juni.sharedui.resources.*
 import com.nejuni.juni.data.listentogether.PartyMember
 import com.nejuni.juni.ui.haptics.Haptic
@@ -96,19 +95,11 @@ private fun MemberDrawerRow(member: PartyMember, isYou: Boolean) {
                 .background(Color.White.copy(alpha = 0.08f)),
             contentAlignment = Alignment.Center,
         ) {
-            if (member.avatarUrl != null) {
-                AsyncImage(
-                    model = member.avatarUrl,
-                    contentDescription = null,
-                    modifier = Modifier.size(40.dp).clip(CircleShape),
-                )
-            } else {
-                Text(
-                    text = member.displayName.take(1).uppercase(),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = Color.White.copy(alpha = 0.85f),
-                )
-            }
+            Text(
+                text = member.displayName.take(1).uppercase(),
+                style = MaterialTheme.typography.labelLarge,
+                color = Color.White.copy(alpha = 0.85f),
+            )
         }
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f)) {

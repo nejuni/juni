@@ -140,6 +140,7 @@ class MediaWidgetPill : AppWidgetProvider() {
         ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_media_pill)
             disc?.let { views.setImageViewBitmap(R.id.widget_art, it) }
+            views.setViewVisibility(R.id.widget_art, View.GONE)
             body?.let {
                 views.setImageViewBitmap(R.id.widget_pill_bg, it)
                 // The translucent stand-in capsule would show through the

@@ -225,9 +225,8 @@ fun ReplayCreditCard(
 /**
  * A line pressed into the card rather than printed on it.
  *
- * Monospaced and widely tracked because that is what a card embosser produces —
- * fixed-pitch dies on a fixed-pitch wheel — and it is more of the recognition
- * than the shadow is. The shadow supplies the rest: dark, offset down, under a
+ * The system face is widely tracked to suggest embossed lettering; the shadow
+ * supplies depth, offset down under a
  * fill that is brightest at the top edge, which is a raised surface lit from
  * above.
  */
@@ -236,7 +235,7 @@ private fun Embossed(text: String, size: TextUnit) {
     Text(
         text = text,
         style = TextStyle(
-            fontFamily = FontFamily.Monospace,
+            fontFamily = FontFamily.Default,
             fontWeight = FontWeight.W600,
             fontSize = size,
             letterSpacing = 1.6.sp,

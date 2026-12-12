@@ -14,6 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.material3.MaterialTheme
+import com.nejuni.juni.ui.theme.JuniThemeState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -146,7 +147,7 @@ fun Modifier.lightweightLiquidGlass(
 ): Modifier {
     val useGlass = LocalLiquidGlassEnabled.current && isGlassSupported()
     val glassLevel by AppSettings.glassLevel.collectAsStateWithLifecycle()
-    val glassTint = if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) {
+    val glassTint = JuniThemeState.palette?.bg1 ?: if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) {
         Color(0xFFFAFAFA)
     } else {
         Color(0xFF1C1C1E)
@@ -235,7 +236,7 @@ fun Modifier.liquidGlass(
     val blurPx = with(density) { (blurRadiusDp * glassLevel.coerceIn(0.2f, 2f)).dp.toPx() } * resolutionScale
     val lensHeightPx = with(density) { (LENS_HEIGHT * LENS_MAX_DP).dp.toPx() } * resolutionScale
     val lensAmountPx = with(density) { (LENS_AMOUNT * LENS_MAX_DP).dp.toPx() } * resolutionScale
-    val themeTint = if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) {
+    val themeTint = JuniThemeState.palette?.bg1 ?: if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) {
         Color(0xFFFFFFFF)
     } else {
         Color(0xFF1C1C1E)

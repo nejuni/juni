@@ -66,26 +66,6 @@ fun DiwaliGreetingScreen(
             // Swallows every touch so nothing reaches the app underneath.
             .pointerInput(Unit) { detectTapGestures { } },
     ) {
-        // Decoded off the main thread: a ~1600px JPEG decoded inline cost the
-        // opening fade its first frames, every time the logo reopens this.
-        val context = LocalContext.current
-        val art by produceState<ImageBitmap?>(null) {
-            value = withContext(Dispatchers.IO) {
-                BitmapFactory.decodeResource(context.resources, R.drawable.diwali_greeting)?.asImageBitmap()
-            }
-        }
-        val artAlpha by animateFloatAsState(if (art != null) 1f else 0f, tween(350), label = "diwaliArt")
-        art?.let {
-            Image(
-                bitmap = it,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                alignment = Alignment.Center,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { alpha = artAlpha },
-            )
-        }
         Box(
             Modifier
                 .fillMaxSize()
