@@ -362,21 +362,6 @@ private fun RecentSearchEntityRow(
                 .padding(start = PAGE_GUTTER, end = 8.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(52.dp)) {
-                AsyncImage(
-                    model = entity.artworkUrl,
-                    contentDescription = null,
-                    modifier = Modifier
-                        .size(52.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .thumbnailBorder(RoundedCornerShape(8.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                )
-                if (isCurrent && isPlaying) {
-                    SearchPlayingBars(Modifier.align(Alignment.Center))
-                }
-            }
-            Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     text = entity.title,
@@ -394,6 +379,7 @@ private fun RecentSearchEntityRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            if (isCurrent && isPlaying) SearchPlayingBars()
             Box(
                 modifier = Modifier
                     .size(40.dp)

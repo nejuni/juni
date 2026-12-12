@@ -96,19 +96,11 @@ private fun MemberDrawerRow(member: PartyMember, isYou: Boolean) {
                 .background(Color.White.copy(alpha = 0.08f)),
             contentAlignment = Alignment.Center,
         ) {
-            if (member.avatarUrl != null) {
-                AsyncImage(
-                    model = member.avatarUrl,
-                    contentDescription = null,
-                    modifier = Modifier.size(40.dp).clip(CircleShape),
-                )
-            } else {
-                Text(
-                    text = member.displayName.take(1).uppercase(),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = Color.White.copy(alpha = 0.85f),
-                )
-            }
+            Text(
+                text = member.displayName.take(1).uppercase(),
+                style = MaterialTheme.typography.labelLarge,
+                color = Color.White.copy(alpha = 0.85f),
+            )
         }
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f)) {

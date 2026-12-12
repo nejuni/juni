@@ -547,27 +547,11 @@ private fun SongRowContent(
                     )
                 }
             }
-        } else {
-            Box(Modifier.trackArtSize(52.dp, song.isVideo)) {
-                AsyncImage(
-                    model = com.nejuni.juni.ui.player.rememberRemoteArtworkUrl(song)?.artworkAt(ROW_ART_PX),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .matchParentSize()
-                        .clip(RoundedCornerShape(8.dp))
-                        .thumbnailBorder(RoundedCornerShape(8.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                )
-                if (searchPlayingStyle && isCurrent && isPlaying) {
-                    SearchPlayingBars(Modifier.align(Alignment.Center))
-                }
-            }
         }
         // A number is followed by the page gutter again, so the gap from the
         // screen edge to the number and from the number to the title match,
         // whatever its digit count.
-        Spacer(Modifier.width(if (trackNumber == null) 14.dp else PAGE_GUTTER))
+        if (trackNumber != null) Spacer(Modifier.width(PAGE_GUTTER))
         Column(Modifier.weight(1f)) {
             ExplicitSongTitle(
                 song = song,
@@ -596,6 +580,10 @@ private fun SongRowContent(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
+        if (searchPlayingStyle && isCurrent && isPlaying && trackNumber == null) {
+            Spacer(Modifier.width(8.dp))
+            SearchPlayingBars()
         }
         if (downloadedTint != null) {
             DownloadedBadge(song.videoId, downloadedTint)

@@ -3453,7 +3453,7 @@ fun NowPlayingScreen(
                         // the header's height, as every list shows one — see
                         // [trackArtSize] — and the credits start past it.
                         val thumbWidth = if (videoMode && !squareVideo) THUMB_SIZE * (16f / 9f) else THUMB_SIZE
-                        fun titleStart(): Dp = lerp(0.dp, thumbWidth + 12.dp, p())
+                        fun titleStart(): Dp = if (videoMode) lerp(0.dp, thumbWidth + 12.dp, p()) else 0.dp
 
                         // How far down the *screen* the sleeve's bottom edge sits, which
                         // is where the full-bleed banner has to stop for the credits
@@ -3759,79 +3759,6 @@ fun NowPlayingScreen(
                                 // up into that edge as it collapses.
                                 .artworkBottomFade(::sleeveShown, ::stillFadeFraction),
                         ) {
-                            // Empty state lives on this tile, not the AsyncImage: a
-                            // background *and* a painter both trying to fill the same
-                            // clipped shape is what read as two overlapping squares
-                            // whenever there was nothing to paint. One layer, one square.
-                            //
-                            // Kept at the card's place and size however much of the
-                            // banner the sleeve is standing in for: a placeholder is a
-                            // card or it is nothing, and blown out to the banner it
-                            // would only tint the top third of the screen. Under the
-                            // cover, which hides it the moment there is one.
-                            Box(
-                                modifier = Modifier
-                                    // As wide as the sleeve, for the same reason the
-                                    // sleeve is as wide as its box: right to left.
-                                    .layout { measurable, constraints ->
-                                        val card = towardsDock(cardRect(), dockFrame.miniInBox)
-                                        val sleeve = dockFrame.sleeve
-                                        val placeable = measurable.measure(
-                                            Constraints.fixed(card.width.roundToInt(), card.height.roundToInt()),
-                                        )
-                                        layout(constraints.maxWidth, 0) {
-                                            placeable.place(
-                                                (card.left - sleeve.left).roundToInt(),
-                                                (card.top - sleeve.top).roundToInt(),
-                                            )
-                                        }
-                                    }
-                                    .graphicsLayer {
-                                        // The card's own shrink and nudge, where the
-                                        // sleeve around it is not taking them.
-                                        val share = bannerShare()
-                                        val idle = cardScale()
-                                        val t = dockT()
-                                        val scale = if (t >= 1f) {
-                                            idle / (idle + (1f - idle) * share)
-                                        } else {
-                                            (1f + (idle - 1f) * t) / (1f + (idle + (1f - idle) * share - 1f) * t)
-                                        }
-                                        scaleX = scale
-                                        scaleY = scale
-                                        translationX = swipeSettle.value * (1f - p()) * share * t
-                                        // Its own corners only once it is smaller than
-                                        // the sleeve; as the whole card it takes the
-                                        // sleeve's clip, as it always did.
-                                        shape = TileShape
-                                        clip = share > 0f
-                                    }
-                                    .drawWithContent {
-                                        // A live hero is behind this sleeve. AutoMix makes the
-                                        // sleeve visible again for the incoming still, not its
-                                        // square empty-state tile over the outgoing video.
-                                        if (!heroMode || pair?.liveOutgoing != true || stillTakesOver() || gesturePair != null) {
-                                            drawRect(Color.Black.copy(alpha = 0.18f))
-                                            drawContent()
-                                        }
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (!coverLoaded() && (!canvasRendered || gesturePair != null)) {
-                                    Icon(
-                                        imageVector = JuniIcons.MusicNote,
-                                        contentDescription = null,
-                                        tint = Color.White.copy(alpha = 0.35f),
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .graphicsLayer {
-                                                val scale = 1f - 0.5f * p()
-                                                scaleX = scale
-                                                scaleY = scale
-                                            },
-                                    )
-                                }
-                            }
                             if (gesturePair != null) {
                                 AutoMixGestureCover(art, autoMixFrames, gesturePair) {
                                     gesturePair.gestureOutgoing?.image ?: still()?.takeIf { CanvasStills.fresh }?.image

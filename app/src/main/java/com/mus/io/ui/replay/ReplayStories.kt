@@ -539,7 +539,6 @@ private fun Headline(parts: List<HeadlineRun>) {
 private fun ColumnScope.Intro(summary: ReplaySummary, headline: List<HeadlineRun>) {
     Headline(headline)
     Spacer(Modifier.weight(1f))
-    ArtworkCollage(summary)
     Spacer(Modifier.weight(1f))
     Text(
         text = stringResource(R.string.replay_private_counting),
@@ -553,7 +552,6 @@ private fun ColumnScope.Minutes(summary: ReplaySummary, headline: List<HeadlineR
     val context = LocalContext.current
     Headline(headline)
     Spacer(Modifier.weight(1f))
-    ArtworkCollage(summary)
     Spacer(Modifier.weight(1f))
     Text(
         // "That's 0 hours" is what an unconditional hours line says for the
@@ -797,6 +795,8 @@ private fun RecapLine(label: String, value: String) {
 
 // ── Pieces ──────────────────────────────────────────────────────────────────
 
+// Images are switched off: story cards show their text only.
+@Suppress("UNUSED_PARAMETER")
 @Composable
 private fun Cover(
     url: String?,
@@ -806,22 +806,7 @@ private fun Cover(
     px: Int,
     modifier: Modifier = Modifier,
     elevated: Boolean = false,
-) {
-    val base = modifier
-        .size(size)
-        .let { if (elevated) it.shadow(18.dp, shape, clip = false) else it }
-        .clip(shape)
-    when {
-        url != null -> AsyncImage(
-            model = url.artworkAt(px),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = base,
-        )
-        fallbackText.isNotBlank() -> Box(base) { InitialTile(fallbackText, size, shape) }
-        else -> Box(base.background(Color.White.copy(alpha = 0.10f)))
-    }
-}
+) {}
 
 /**
  * The scatter of covers and faces the opening cards are built around.

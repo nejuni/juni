@@ -4886,7 +4886,6 @@ class PlaybackService : MediaLibraryService() {
             MediaMetadata.Builder()
                 .setTitle(title)
                 .setSubtitle(subtitle)
-                .setArtworkUri(artworkUrl?.artworkAt(NOTIFICATION_ART_PX)?.let(Uri::parse))
                 .setIsBrowsable(true)
                 .setIsPlayable(false)
                 .setFolderType(folderType)

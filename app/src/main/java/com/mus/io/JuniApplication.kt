@@ -8,6 +8,9 @@ import androidx.compose.ui.ComposeUiFlags
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.media3.common.util.UnstableApi
 import coil3.ImageLoader
+import coil3.intercept.Interceptor
+import coil3.request.ErrorResult
+import coil3.request.ImageResult
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.disk.DiskCache
@@ -141,8 +144,17 @@ class JuniApplication : Application(), SingletonImageLoader.Factory {
      */
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
-            // Artwork is read from local files only in the offline edition.
-            .components { add(SvgDecoder.Factory()) }
+            // Images are switched off app-wide: every request (covers, artist
+            // pictures, avatars, widget art, palettes) fails before any fetch.
+            .components {
+                add(
+                    object : Interceptor {
+                        override suspend fun intercept(chain: Interceptor.Chain): ImageResult =
+                            ErrorResult(null, chain.request, UnsupportedOperationException("Images are disabled"))
+                    },
+                )
+                add(SvgDecoder.Factory())
+            }
             .memoryCache {
                 MemoryCache.Builder()
                     .maxSizePercent(context, 0.20)

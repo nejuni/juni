@@ -315,20 +315,6 @@ private fun DeckHeader(deck: MixDeck, sweep: State<Float>, modifier: Modifier = 
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (unknown) {
-            SkeletonBlock(sweep, Modifier.size(46.dp), RoundedCornerShape(6.dp))
-        } else {
-            AsyncImage(
-                model = deck.artworkUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(Color.White.copy(alpha = 0.08f)),
-            )
-        }
-        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             if (unknown) {
                 SkeletonBlock(sweep, Modifier.fillMaxWidth(0.62f).height(15.dp))
