@@ -104,7 +104,6 @@ fun ReplayScreen(
      */
     onOpenArtist: (String?, String) -> Unit,
     onOpenAlbum: (String?, String, String?, String?) -> Unit,
-    onShare: () -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
@@ -237,14 +236,6 @@ fun ReplayScreen(
                     }
 
                     item("habits") { Habits(summary, dark) }
-                    item("share") {
-                        ReplayActionRow(
-                            Icons.Rounded.IosShare,
-                            stringResource(R.string.share_my_replay),
-                            dark,
-                            onShare,
-                        )
-                    }
                 }
             }
         }
