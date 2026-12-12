@@ -1962,8 +1962,7 @@ fun NowPlayingScreen(
         artPx = ART_PX,
         seed = blurSeed,
         currentSelectionOnly = ambient.direct != null,
-        prepare = playerTheme == PlayerTheme.SIMPLE || landscape || tabletArtworkBackdrop ||
-            lyricsOpen || queueOpen || playerPrewarmStage >= 1,
+        prepare = false,
     )
     val blurMix = ambient.mixFor(blurSeed != null)
     val heldBlurAvailable = remember(blurMix) {
@@ -1984,13 +1983,9 @@ fun NowPlayingScreen(
     val directBlur = rememberUpdatedState(ambient.direct != null)
     val fullArtworkBlurContent = remember {
         movableContentOf<Modifier> { backdropModifier ->
-            key(currentBlurSnapKey.value) {
-                FullArtworkBlurBackdrop(
-                    currentFullArtworkBlurImage.value, backdropModifier,
-                    currentBlurMix.value, currentBlurIsOutgoing.value,
-                    immediate = directBlur.value,
-                )
-            }
+            // The blurred cover is gone; the slot stays, as a flat theme-coloured fill, so
+            // every caller keeps the layer it expects to draw into.
+            Box(backdropModifier.background(JuniThemeState.playerBase))
         }
     }
 
@@ -2655,9 +2650,10 @@ fun NowPlayingScreen(
                 // Default: the artwork's own mesh under the main player, with the
                 // blurred cover fading in over it for the lyrics and queue, which
                 // have no sleeve for a mesh to carry on from.
-                val legacyMeshBackdrop = !tabletArtworkBackdrop && !spotifyCanvasPresentation &&
-                    playerTheme == PlayerTheme.LEGACY
-                val artworkMeshBackdrop = !tabletArtworkBackdrop && playerTheme == PlayerTheme.DEFAULT
+                // No artwork-driven backdrop of any kind any more: the player and its
+                // lyrics and queue panels stand on the selected theme's own colour.
+                val legacyMeshBackdrop = false
+                val artworkMeshBackdrop = false
                 val fullArtworkBackdropAlpha by animateFloatAsState(
                     targetValue = if (
                         !legacyMeshBackdrop &&
@@ -2677,6 +2673,7 @@ fun NowPlayingScreen(
                 Box(
                     Modifier
                         .fillMaxSize()
+                        .background(JuniThemeState.playerBase)
                         .recordBackdrop(backdropLayer)
                         .hazeSource(playerHaze, zIndex = -1f),
                 ) {

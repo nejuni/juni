@@ -2,6 +2,7 @@ package com.nejuni.juni.ui.theme
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 
 /**
  * One complete colour set for the app's glass surfaces.
@@ -247,12 +248,14 @@ object JuniThemeState {
 
     /**
      * The player's floor. The player is drawn in white-on-dark whatever the
-     * theme, so a light preset keeps the stock black; a dark one tints it.
+     * theme, so a dark preset uses its own background and a light one its
+     * dark ink colour (White gives black) — the lyrics stay white on all.
      */
     val playerBase: Color
-        get() = palette?.takeIf { it.dark }?.bg0 ?: Color.Black
+        get() = palette?.let { if (it.dark) it.bg0 else it.fg } ?: Color.Black
 
     /** The charcoal slab behind the player's drawers, popups and the ⋯ menu. */
     val playerFrost: Color
-        get() = palette?.takeIf { it.dark }?.bg1 ?: Color(0xFF1C1C1E)
+        get() = palette?.let { if (it.dark) it.bg1 else lerp(it.fg, Color.White, 0.10f) }
+            ?: Color(0xFF1C1C1E)
 }
