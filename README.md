@@ -1,49 +1,58 @@
+# juni — Minimal Music Library & Player
 
-# Juni
+Dependency-free Android music player (pure Java, zero external libraries) engineered for ultra-low RAM usage, instant startup, long reading comfort, and full local playback control.
 
-Juni is an Android music player for music stored on your device. It reads song details, cover art and embedded lyrics from audio files. Local playback works offline. Optional Last.fm scrobbling, online lyric lookup, and lyric translation/romanization use network access; the app requests Internet permission for those features.
-
-It is a community fork of BitChord, which means it is built on top of that project. The original authors keep the credit for their code. Sharavan Kumar maintains the changes and additions made in Juni.
-
-## What you can do with it
-
-- Browse and play your music, playlists and queue
-- See lyrics and album art
-- Export your music library as an M3U playlist
-- Look back at your listening stats with Replay
-- Share lyric cards and Replay cards
-- Use Android Auto and home screen widgets
-- Use USB audio, bit-perfect output, DSD and audio effects, if your device supports them
-
-## What works offline
-
-Playing music, scanning your library, showing lyrics saved in your files and keeping your listening stats all work without internet.
-
-Juni does not stream music from a cloud bucket in this source. Last.fm scrobbling and online lyric providers are available as optional network features; embedded lyrics and local playback remain available offline.
-
-## App details
+## App Details
 
 | Item | Detail |
 | --- | --- |
-| App name | Juni |
-| Application ID | `com.nejuni.juni` |
-| Works on | Android 8.0 (API 26) and newer |
-| Maintainer | [Sharavan Kumar](https://github.com/nejuni) |
-| Email | <ume@aster.cx> |
+| App name | **juni** |
+| Application ID | `com.juni.nejuni` |
+| Minimum Android | Android 8.0 (API 26) |
+| Target Android | Android 16 (API 36) |
+| Architecture | Pure Java 17 + Android SDK (zero third-party runtime dependencies) |
 
-## Moving from an older version
+## Features
 
-Juni has a new application ID, so Android installs it as a separate app. It will not update your older app, and your data will not move over by itself.
+### Library & Browsing
+- **Folders, Songs, Albums, Artists & Playlists**: Fast SQLite cursor-backed browsing with instant sorting (`Name A–Z`, `Year`, `Track number`, `Duration`, `Date added`, etc.) and `H:MM:SS` total hours display across folders, albums, artists, and playlists.
+- **SAF Folder Scanner**: Non-blocking background library indexer reading ID3v1/ID3v2, FLAC/OGG/Opus Vorbis comments, MP4/M4A atoms, WAV chunks, and Matroska metadata, plus `.lrc` sidecar files.
+- **Multi-Select Batch Actions**: Select multiple songs/albums/folders to Play, Queue, Favourite, or Add to playlist.
+- **Playlists & M3U Support**: Create, rename, drag-to-reorder, import, and export `.m3u` playlists, plus built-in **Favourites**.
+- **Contextual Popup Search**: Floating search button across Library, Queue, and Settings with highlighted matching terms and jump-to-row.
+- **Finger-Following Horizontal Swipes**: Swipe smoothly between `Queue <-> Player <-> Folders <-> Songs <-> Albums <-> Artists <-> Playlists`.
 
-If you want to keep your data, export it from the old app and then import it into Juni.
+### Playback & Audio Engine
+- **Gapless Playback**: Pre-prepares consecutive tracks via `MediaPlayer.setNextMediaPlayer()` for seamless transitions without audio gaps (toggleable in Settings).
+- **Loudness Normalization**: Balances volume across older/newer recordings using Android `LoudnessEnhancer` and embedded `REPLAYGAIN_TRACK_GAIN` metadata (toggleable in Settings).
+- **Built-in Equalizer & Bass Boost**: Live 5-band Equalizer with system presets, custom levels, and Bass Boost.
+- **Queue Management**: Drag-to-reorder rows, track progress counter (`1 / 59 · H:MM:SS`), **Select** mode (`Add to playlist` / `Remove from queue`), **Clear** (`Clear upcoming` / `Clear played history`), and single-tap undo banner.
+- **Persistent Queue**: Remembers your queue, shuffle/repeat mode, and exact track position across Stop, background eviction, or swiping from Recents (configurable in Settings).
+- **Bluetooth & Headset Multi-Click Controls**: Single click = Play/Pause, Double click = Next, Triple click = Previous (`KEYCODE_HEADSETHOOK` / `KEYCODE_MEDIA_PLAY_PAUSE`), plus dedicated media key and auto-pause-on-unplug support.
+- **Sleep Timer**: Timer presets with optional gradual **30-second fade-out** or stop-after-current-track mode.
 
-## Building the app
+### Lyrics & Long-Reading Comfort
+- **Offline Karaoke & Syllable Lyrics**: Supports standard LRC, Enhanced A2 (`<mm:ss.xx>`), inline timestamps, BetterLyrics paired closing stamps (`<t1><t2>`), `[bg:...]` backing vocals, duets (`{align:end}`, `v1:`/`v2:`), RTL alignment, instrumental gap indicators, feathered wavefront sweep, word lift, and held-word letter bloom.
+- **Smart Gesture Controls**: Dedicated full-screen Lyrics mode where **swipe up** smoothly reveals transport controls (auto-hides after 3s) and **swipe down** hides them immediately — keeping scrolling and taps distraction-free.
+- **Keep Screen Awake on Lyrics**: Automatically prevents screen sleep while actively playing lyrics (toggleable in Settings).
+- **Online Lyrics Finder & Tag Embedder**: Search online lyric providers (`LRCLIB`, `SimpMusic`, etc.), preview synced/plain type, edit or **Paste lyrics**, and embed lyrics directly into audio file tags (`TagEditor`).
+- **Scientifically Tuned Eye-Strain Themes**: Includes **Classic**, **AMOLED Black**, and **7 low-eye-strain themes** designed around controlled contrast ratios (7:1–12:1), reduced halation, and warm/desaturated spectra (**OLED Reading**, **Solarized Dark**, **Gruvbox Warm**, **Nord Soft**, **Amber Night**, **Everforest Dark**, **Rose Pine Moon**), plus a **Pure AMOLED `#000000`** override toggle and custom **Accent Color** swatches + hex picker.
 
-This part is for developers.
+### History, Backup & System Integration
+- **Listening History & Replay Stats**: On-device SQLite tracking (`History & Replay` icon in top-right header and Settings) showing **Total Listened**, **Biggest Day**, **Top Artist**, **Top Album**, **Top Song**, **Recently Played**, and **Most Played** lists.
+- **Single-File JSON Backup & Restore**: Export and import playlists, favourites, saved queue, settings, EQ curves, and listening history from **Settings -> BACKUP & DATA** (compatible with legacy backups).
+- **Last.fm & Libre.fm Scrobbling**: Session auth, Now Playing updates, configurable duration/delay thresholds, primary-artist stripping, and persistent offline outbox retry queue.
+- **Home-Screen Widgets & Quick Settings Tile**: **juni Bar (4×1/4×2)** and **juni Compact (2×2)** home widgets plus a **Quick Settings Tile** to resume/pause your last queue without opening the app.
+- **"Open With" Audio Support**: Tap any local audio file in a file manager to play immediately in **juni** (`ACTION_VIEW` / `CATEGORY_APP_MUSIC`), paired with high-resolution cover art on Lock Screen & Live Notifications.
 
-### What you need
+## GitHub Actions & Release Signing
 
-- JDK 17
-- Android SDK with Platform 37, plus the Android 36 platform and build tools that the project needs
-- Android NDK and CMake, in the versions picked by the project's Gradle and CMake settings
+Push to `main`/`master` builds `juni.apk` as an artifact; pushing a `v*` tag (e.g. `v1.4.0`) or dispatching with a tag publishes a signed GitHub Release.
 
+Configure these repository secrets in **Settings -> Secrets and variables -> Actions**:
+- `RELEASE_KEYSTORE_BASE64` (or `KEYSTORE_BASE64`)
+- `RELEASE_STORE_PASSWORD` (or `KEYSTORE_PASSWORD`)
+- `RELEASE_KEY_ALIAS` (or `KEY_ALIAS`)
+- `RELEASE_KEY_PASSWORD` (or `KEY_PASSWORD`)
+- `LASTFM_API_KEY` *(optional, enables bundled Last.fm scrobbling)*
+- `LASTFM_SECRET` *(optional)*

@@ -1,0 +1,98 @@
+plugins {
+    id 'com.android.application'
+}
+
+def localProps = new Properties()
+def localPropsFile = rootProject.file('local.properties')
+if (localPropsFile.exists()) {
+    localPropsFile.withInputStream { localProps.load(it) }
+}
+
+def lastfmApiKey = (localProps.getProperty('LASTFM_API_KEY')
+        ?: System.getenv('LASTFM_API_KEY')
+        ?: '').trim()
+def lastfmSecret = (localProps.getProperty('LASTFM_SECRET')
+        ?: System.getenv('LASTFM_SECRET')
+        ?: '').trim()
+
+def ksProps = new Properties()
+def ksPropsFile = rootProject.file('keystore.properties')
+if (ksPropsFile.exists()) {
+    ksPropsFile.withInputStream { ksProps.load(it) }
+}
+
+// release signing: supports keystore.properties (juni-font style) or env secrets (KEYSTORE_PATH / RELEASE_*)
+def ksPath = ksProps.getProperty('storeFile') ?: System.getenv('KEYSTORE_PATH')
+def ksFile = ksPath ? rootProject.file(ksPath) : null
+if (ksFile != null && !ksFile.exists() && ksPath != null) {
+    ksFile = file(ksPath)
+}
+def ksStorePass = ksProps.getProperty('storePassword')
+        ?: System.getenv('RELEASE_STORE_PASSWORD')
+        ?: System.getenv('KEYSTORE_PASSWORD')
+def ksAlias = ksProps.getProperty('keyAlias')
+        ?: System.getenv('RELEASE_KEY_ALIAS')
+        ?: System.getenv('KEY_ALIAS')
+def ksKeyPass = ksProps.getProperty('keyPassword')
+        ?: System.getenv('RELEASE_KEY_PASSWORD')
+        ?: System.getenv('KEY_PASSWORD')
+        ?: ksStorePass
+def hasReleaseKey = ksFile != null && ksFile.exists() && ksStorePass && ksAlias
+
+def escapeBuildConfig = { String s ->
+    return '"' + s.replace('\\', '\\\\').replace('"', '\\"') + '"'
+}
+
+def resolvedVersionCode = (project.findProperty('juniVersionCode') ?: '5').toString().toInteger()
+def resolvedVersionName = (project.findProperty('juniVersionName') ?: '1.4').toString()
+
+android {
+    namespace 'com.juni.nejuni'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'com.juni.nejuni'
+        minSdk 26
+        targetSdk 36
+        versionCode resolvedVersionCode
+        versionName resolvedVersionName
+        buildConfigField 'String', 'LASTFM_API_KEY', escapeBuildConfig(lastfmApiKey)
+        buildConfigField 'String', 'LASTFM_SECRET', escapeBuildConfig(lastfmSecret)
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    signingConfigs {
+        if (hasReleaseKey) {
+            release {
+                storeFile ksFile
+                storePassword ksStorePass
+                keyAlias ksAlias
+                keyPassword ksKeyPass
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            // signed with the release keystore from secrets; falls back to the debug key when secrets are absent
+            signingConfig hasReleaseKey ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+// no dependencies on purpose: smallest APK, lowest RAM

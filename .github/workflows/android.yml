@@ -1,17 +1,15 @@
 name: Build & Release
 
-# Every push to main builds all three APKs as downloadable artifacts. Pushing a
-# tag like v1.0.0 (or running the workflow with a tag) also publishes them as a
-# GitHub Release, signed with the same release key every run.
 on:
   push:
-    branches: [main]
+    branches: [main, master]
     tags: ['v*']
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to publish (e.g. v1.0.0). Leave empty for a build-only run.'
+        description: 'Release tag to publish (e.g. v1.4.0). Leave empty for a build-only run.'
         required: false
         default: ''
 
@@ -19,49 +17,77 @@ permissions:
   contents: write
 
 concurrency:
-  group: build-${{ github.ref }}
+  group: build-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GRADLE_VERSION: 8.11.1
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
-      # Compose resources must be regular files (Gradle rejects symlinks in the
-      # resource tree). Rebuild the tree from the plain-file mirror, following
-      # any symlinks. A temp copy is made first so a link that points into the
-      # tree being replaced cannot dangle.
-      - name: Materialize Compose resources
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Cache Gradle distribution
+        uses: actions/cache@v5
+        with:
+          path: ~/gradle-dist
+          key: gradle-dist-${{ env.GRADLE_VERSION }}
+
+      - name: Install Gradle
         run: |
-          resources=sharedUi/src/commonMain/composeResources
-          tmp="$(mktemp -d)"
-          cp -RL build-support/composeResources/. "$tmp/"
-          rm -rf "$resources"
-          mkdir -p "$resources"
-          cp -R "$tmp/." "$resources/"
-          if find "$resources" -type l -print -quit | grep -q .; then
-            echo "Compose resources contain an unexpected symbolic link" >&2
-            find "$resources" -type l >&2
-            exit 1
+          DEST="$HOME/gradle-dist"
+          BIN="$DEST/gradle-${GRADLE_VERSION}/bin"
+          if [ ! -x "$BIN/gradle" ]; then
+            mkdir -p "$DEST"
+            F="$RUNNER_TEMP/gradle-${GRADLE_VERSION}-bin.zip"
+            ok=0
+            for round in 1 2 3; do
+              for url in \
+                "https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip" \
+                "https://mirrors.cloud.tencent.com/gradle/gradle-${GRADLE_VERSION}-bin.zip" \
+                "https://repo.huaweicloud.com/gradle/gradle-${GRADLE_VERSION}-bin.zip" \
+                "https://mirrors.aliyun.com/gradle/gradle-${GRADLE_VERSION}-bin.zip" \
+                "https://github.com/gradle/gradle-distributions/releases/download/v${GRADLE_VERSION}/gradle-${GRADLE_VERSION}-bin.zip" \
+                "https://downloads.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip"; do
+                rm -f "$F"
+                if curl -fsSL --retry 2 --retry-all-errors --retry-delay 3 --connect-timeout 15 --max-time 240 -o "$F" "$url" \
+                   && unzip -tq "$F" > /dev/null 2>&1; then
+                  echo "downloaded from $url"; ok=1; break 2
+                fi
+                echo "download failed from $url"
+              done
+              echo "round $round failed, waiting before retry"; sleep 20
+            done
+            if [ "$ok" = 1 ]; then
+              unzip -q "$F" -d "$DEST"
+            fi
+          fi
+          if [ -x "$BIN/gradle" ]; then
+            echo "$BIN" >> "$GITHUB_PATH"
+          else
+            echo "::warning::Gradle ${GRADLE_VERSION} could not be downloaded, using preinstalled Gradle"
+            command -v gradle > /dev/null || { echo "No Gradle available"; exit 1; }
           fi
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v6
-        with:
-          java-version: '17'
-          distribution: temurin
-          cache: gradle
+      - name: Install Android 16 (API 36) platform
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "platforms;android-36" "build-tools;36.0.0"
 
-      - name: Grant execute permission for Gradle wrapper
-        run: chmod +x ./gradlew
+      - uses: gradle/actions/setup-gradle@v5
 
-      # Release tags set both the version shown in Settings and Android's
-      # monotonically increasing versionCode. Untagged CI builds are marked
-      # as development builds so a stable tag can update them.
       - name: Resolve version
         id: version
         env:
@@ -76,117 +102,99 @@ jobs:
           fi
           if [ -n "$tag" ]; then
             if [[ ! "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-              echo "::error::Release tags must use vMAJOR.MINOR.PATCH, for example v1.0.0 (received: $tag)."
+              echo "::error::Release tags must use vMAJOR.MINOR.PATCH (received: $tag)."
               exit 1
             fi
             major="${BASH_REMATCH[1]}"
             minor="${BASH_REMATCH[2]}"
             patch="${BASH_REMATCH[3]}"
-            if (( ${#major} > 4 || ${#minor} > 3 || ${#patch} > 3 )); then
-              echo "::error::Version components exceed the supported Android versionCode range: $tag"
-              exit 1
-            fi
             name="${tag#v}"
-            # Reserve codes below 1,000,000 for development builds. Encode
-            # semver as MAJOR*1,000,000 + MINOR*1,000 + PATCH, with the
-            # reserved offset. Thus v1.0.0 is 2,000,000 and remains above the
-            # previous 10,902 code; later semver tags increase monotonically.
             code=$((1000000 + major * 1000000 + minor * 1000 + patch))
-            if (( minor > 999 || patch > 999 || code > 2100000000 )); then
-              echo "::error::Version tag exceeds Android's supported versionCode range: $tag"
-              exit 1
-            fi
           else
-            name=$(sed -n 's/.*gradleProperty("juniVersionName").*?: "\([^"]*\)".*/\1/p' build.gradle.kts | head -n1)
-            code=$(sed -n 's/.*gradleProperty("juniVersionCode").*?: \([0-9]*\).*/\1/p' build.gradle.kts | head -n1)
-            name=${name:-1.0.0-dev}
-            code=${code:-999999}
+            name="1.4"
+            code="5"
           fi
           echo "name=$name" >> "$GITHUB_OUTPUT"
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          {
-            echo "## Android app version"
-            echo "- Version name: \`$name\`"
-            echo "- Version code: \`$code\`"
-            if [ -n "$tag" ]; then echo "- Source tag: \`$tag\`"; fi
-          } >> "$GITHUB_STEP_SUMMARY"
 
-      # One key signs arm64, armeabi-v7a and the universal APK — and every
-      # future release. Without it a release build falls back to the debug key,
-      # which is fine for local testing but cannot update an installed release.
       - name: Restore release signing key
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -n "$RELEASE_KEYSTORE_BASE64" ]; then
-            echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > juni-release.jks
+          KS_B64="${RELEASE_KEYSTORE_BASE64:-$KEYSTORE_BASE64}"
+          KS_SP="${RELEASE_STORE_PASSWORD:-$KEYSTORE_PASSWORD}"
+          KS_AL="${RELEASE_KEY_ALIAS:-$KEY_ALIAS}"
+          KS_KP="${RELEASE_KEY_PASSWORD:-$KEY_PASSWORD}"
+          KS_KP="${KS_KP:-$KS_SP}"
+          if [ -n "$KS_B64" ] && [ -n "$KS_SP" ] && [ -n "$KS_AL" ]; then
+            echo "$KS_B64" | base64 -d > juni-release.jks
             {
               echo "storeFile=juni-release.jks"
-              echo "storePassword=$RELEASE_STORE_PASSWORD"
-              echo "keyAlias=$RELEASE_KEY_ALIAS"
-              echo "keyPassword=$RELEASE_KEY_PASSWORD"
+              echo "storePassword=$KS_SP"
+              echo "keyAlias=$KS_AL"
+              echo "keyPassword=$KS_KP"
             } > keystore.properties
             echo "Release keystore restored."
           elif [ -n "${{ steps.version.outputs.tag }}" ]; then
-            echo "::error::RELEASE_KEYSTORE_BASE64 (and the three password/alias secrets) are required to publish a release."
+            echo "::error::RELEASE_KEYSTORE_BASE64 (or KEYSTORE_BASE64) secrets are required to publish a release."
             exit 1
           else
-            echo "No release keystore secret; using the debug key for this build-only run."
+            echo "::warning::No release keystore secret; falling back to debug signing."
           fi
 
-      - name: Build all APKs (arm64-v8a, armeabi-v7a, universal)
+      - name: Build release APK
         env:
           LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
           LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
-        run: ./gradlew --no-daemon "-PapkAbis=arm64-v8a,armeabi-v7a" "-PjuniVersionName=${{ steps.version.outputs.name }}" "-PjuniVersionCode=${{ steps.version.outputs.code }}" assembleProdRelease
+        run: |
+          gradle --version
+          for attempt in 1 2 3; do
+            if gradle assembleRelease --no-daemon --stacktrace --max-workers=2 \
+              "-PjuniVersionName=${{ steps.version.outputs.name }}" \
+              "-PjuniVersionCode=${{ steps.version.outputs.code }}" \
+              -Dorg.gradle.internal.http.connectionTimeout=60000 \
+              -Dorg.gradle.internal.http.socketTimeout=60000; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            echo "Gradle build attempt $attempt failed, retrying in 20s..."
+            sleep 20
+          done
 
-      - name: Collect release APKs
-        id: apks
+      - name: Collect release APK
         env:
           VERSION_NAME: ${{ steps.version.outputs.name }}
         run: |
           mkdir -p dist
-          for abi in arm64-v8a armeabi-v7a universal; do
-            src="app/build/outputs/apk/prod/release/app-prod-${abi}-release.apk"
-            test -f "$src"
-            cp "$src" "dist/Juni-v${VERSION_NAME}-${abi}.apk"
-          done
-          ls -l dist
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -n1)
+          test -f "$APK"
+          cp "$APK" "dist/Juni-v${VERSION_NAME}.apk"
+          cp "$APK" "juni.apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs juni.apk | head -n3
 
-      - name: Upload arm64-v8a APK
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v7
         with:
-          path: dist/Juni-v${{ steps.version.outputs.name }}-arm64-v8a.apk
+          path: juni.apk
           archive: false
           if-no-files-found: error
 
-      - name: Upload armeabi-v7a APK
-        uses: actions/upload-artifact@v7
-        with:
-          path: dist/Juni-v${{ steps.version.outputs.name }}-armeabi-v7a.apk
-          archive: false
-          if-no-files-found: error
-
-      - name: Upload universal APK
-        uses: actions/upload-artifact@v7
-        with:
-          path: dist/Juni-v${{ steps.version.outputs.name }}-universal.apk
-          archive: false
-          if-no-files-found: error
-
-      # Publishes only when a tag was pushed or supplied. The three APKs are
-      # attached to the Release; GitHub's generated notes list the commits since
-      # the previous tag.
       - name: Publish GitHub Release
         if: steps.version.outputs.tag != ''
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.version.outputs.tag }}
-          name: Juni ${{ steps.version.outputs.tag }}
+          name: juni ${{ steps.version.outputs.tag }}
           target_commitish: ${{ github.sha }}
           generate_release_notes: true
           make_latest: true
