@@ -1,6 +1,6 @@
 # juni — Minimal Music Library & Player
 
-Dependency-free Android music player (pure Java, zero external libraries) engineered for ultra-low RAM usage, instant startup, long reading comfort, and full local playback control.
+Dependency-free Android music player (pure Java, zero external libraries) engineered for ultra-low RAM usage, instant startup, long reading comfort, and full local playback control..
 
 ## App Details
 
