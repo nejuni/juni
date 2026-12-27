@@ -450,6 +450,12 @@ public class MainActivity extends Activity {
         if (LibScanner.running()) startTick();
         updateVolumeSlider();
         LastFmScrobbler.flushAsync(null);
+        if (prefs.getBoolean("lockPending", false)) {
+            SharedPreferences.Editor e = prefs.edit().remove("lockPending");
+            if (LockScreen.granted(this)) e.putBoolean(LockScreen.ON, true);
+            e.apply();
+        }
+        if (settingsOpen) rebuildSettingsRows();
     }
 
     @Override
@@ -5562,6 +5568,40 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void addLockScreenSettings() {
+        settingsContent.addView(settingsHeader("LOCK SCREEN"));
+        boolean on = prefs.getBoolean(LockScreen.ON, false);
+        boolean access = LockScreen.granted(this);
+        settingsContent.addView(settingsSwitchRow("Lock screen player",
+                "Full-screen cover, controls and lyrics over the lock screen while music plays. "
+                        + "Needs \u201CDisplay over other apps\u201D",
+                on, checked -> {
+                    if (checked && !LockScreen.granted(this)) {
+                        // stays off until the person comes back with access granted
+                        prefs.edit().putBoolean("lockPending", true).apply();
+                        LockScreen.requestAccess(this);
+                        settingsContent.post(this::rebuildSettingsRows);
+                        return;
+                    }
+                    prefs.edit().putBoolean(LockScreen.ON, checked).apply();
+                    settingsContent.post(this::rebuildSettingsRows);
+                }));
+        if (!on) return;
+        if (!access) {
+            settingsContent.addView(settingsActionRow("Allow access",
+                    "The player can't appear until access is granted",
+                    v -> LockScreen.requestAccess(this)));
+        }
+        addLockSwitch("Large clock", "Large clock above the artwork; off shows a compact one", LockScreen.LARGE, true);
+        addLockSwitch("Show while paused", "Also appear when a song is paused", LockScreen.PAUSED, false);
+        addLockSwitch("Keep lock screen awake", "Stops the screen timing out; uses more battery", LockScreen.AWAKE, false);
+    }
+
+    private void addLockSwitch(String title, String subtitle, final String key, boolean def) {
+        settingsContent.addView(settingsSwitchRow(title, subtitle, prefs.getBoolean(key, def),
+                checked -> prefs.edit().putBoolean(key, checked).apply()));
+    }
+
     void rebuildSettingsRows() {
         if (settingsContent == null) return;
         settingsContent.removeAllViews();
@@ -5588,6 +5628,8 @@ public class MainActivity extends Activity {
             closeSettings();
             startScan();
         }));
+
+        addLockScreenSettings();
 
         // ---- Lyrics & Player section ----
         settingsContent.addView(settingsHeader("PLAYER & LYRICS"));

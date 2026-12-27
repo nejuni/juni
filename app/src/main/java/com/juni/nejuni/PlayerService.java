@@ -147,6 +147,16 @@ public final class PlayerService extends Service {
         }
     };
 
+    private final BroadcastReceiver screen = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            String a = i.getAction();
+            if (Intent.ACTION_SCREEN_OFF.equals(a)) LockScreen.onScreenOff(PlayerService.this);
+            else if (Intent.ACTION_SCREEN_ON.equals(a)) LockScreen.onScreenOn(PlayerService.this);
+            else if (Intent.ACTION_USER_PRESENT.equals(a)) LockScreen.dismissed = false;
+        }
+    };
+
     // ------------------------------------------------------------------ lifecycle
 
     @Override
@@ -214,6 +224,11 @@ public final class PlayerService extends Service {
                 Player.seekTo((int) Math.max(0L, pos));
             }
         }, h);
+        IntentFilter sf = new IntentFilter(Intent.ACTION_SCREEN_OFF);
+        sf.addAction(Intent.ACTION_SCREEN_ON);
+        sf.addAction(Intent.ACTION_USER_PRESENT);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(screen, sf, Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(screen, sf);
         syncSleepTimer();
     }
 
@@ -260,6 +275,7 @@ public final class PlayerService extends Service {
         h.removeCallbacksAndMessages(null);
         releasePlayer();
         unregisterNoisy();
+        unregisterReceiver(screen);
         if (focus != null) am.abandonAudioFocusRequest(focus);
         if (session != null) {
             session.setActive(false);
