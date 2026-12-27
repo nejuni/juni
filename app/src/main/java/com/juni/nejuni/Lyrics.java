@@ -479,7 +479,7 @@ final class Lyrics {
         Result hit = CACHE.get(uriString);
         if (hit != null) return hit;
 
-        String embedded = readEmbedded(ctx, Uri.parse(uriString));
+        String embedded = CloudSource.isCloudUri(uriString) ? null : readEmbedded(ctx, Uri.parse(uriString));
         String raw = null;
         // Prefer embedded lyrics if tagged by Embed Lyrics ([re:...]), otherwise .lrc sidecar first
         if (embedded != null && embedded.trim().startsWith("[re:")) {
@@ -1003,7 +1003,8 @@ final class Lyrics {
     // ------------------------------------------------------------------ IO + containers
 
     private static String readTextUri(Context ctx, Uri uri) {
-        try (InputStream in = ctx.getContentResolver().openInputStream(uri)) {
+        try (InputStream in = CloudSource.isCloudUri(uri.toString()) ? CloudSource.open(ctx, uri)
+                : ctx.getContentResolver().openInputStream(uri)) {
             if (in == null) return null;
             byte[] b = readAtMost(in, MAX_LRC_BYTES);
             if (b.length >= 2 && b[0] == (byte) 0xFF && b[1] == (byte) 0xFE) {

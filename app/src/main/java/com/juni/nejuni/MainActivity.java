@@ -333,7 +333,10 @@ public class MainActivity extends Activity {
         keepLyricsAwake = prefs.getBoolean("keepLyricsAwake", true);
         for (int i = 0; i < 5; i++) sortIdx[i] = prefs.getInt("sort" + i, 0);
         String s = prefs.getString("tree", null);
-        if (s != null) {
+        if (CloudSource.cloudMode(this)) {
+            tree = CloudSource.SENTINEL;
+            CloudSource.warm(this);
+        } else if (s != null) {
             Uri u = Uri.parse(s);
             if (hasPerm(u)) tree = u;
         }
@@ -355,9 +358,10 @@ public class MainActivity extends Activity {
         openQueue(PAGE_NOW);
         handleExternalIntent(getIntent());
         if (tree == null) {
-            pickFolder();
+            askSource();
         } else if (!LibScanner.running()
-                && (q1("SELECT COUNT(*) FROM songs") == 0 || q1("SELECT COUNT(*) FROM songs WHERE meta=0") > 0)) {
+                && (q1("SELECT COUNT(*) FROM songs") == 0 || q1("SELECT COUNT(*) FROM songs WHERE meta=0") > 0
+                || (CloudSource.cloudMode(this) && CloudSource.shouldAutoSync()))) {
             startScan();
         }
         if (LibScanner.running()) startTick();
@@ -1028,11 +1032,39 @@ public class MainActivity extends Activity {
         return false;
     }
 
+    /** First launch (or "Music source" in Settings): this phone, or Backblaze B2 / Cloudflare. */
+    void askSource() {
+        CloudUi.chooseSource(this, prefs.contains("tree") || prefs.contains(CloudSource.P_SRC));
+    }
+
+    /** Called by CloudUi after the login and library.json check succeeded and the details are saved. */
+    void cloudConnected(int songs) {
+        tree = CloudSource.SENTINEL;
+        CloudSource.warm(this);
+        fArtist = null;
+        fAlbum = null;
+        fAlbumName = null;
+        fFolder = null;
+        fPlaylistId = -1;
+        fPlaylistName = null;
+        navStack.clear();
+        updateBack();
+        pendPos = 0;
+        pendOff = 0;
+        refreshUi();
+        LibScanner.start(this, tree, db, true);
+        startTick();
+        Toast.makeText(this, "Connected \u2014 loading " + songs + " songs", Toast.LENGTH_LONG).show();
+        if (settingsOpen) rebuildSettingsRows();
+        reload();
+        loadStats();
+    }
+
     void pickFolder() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
         i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
-        if (tree != null) i.putExtra(DocumentsContract.EXTRA_INITIAL_URI, tree);
+        if (tree != null && !CloudSource.isCloudUri(tree.toString())) i.putExtra(DocumentsContract.EXTRA_INITIAL_URI, tree);
         try {
             startActivityForResult(i, REQ_TREE);
         } catch (Exception e) {
@@ -1171,6 +1203,7 @@ public class MainActivity extends Activity {
         boolean changed = tree == null || !tree.equals(u);
         tree = u;
         prefs.edit().putString("tree", u.toString()).apply();
+        CloudSource.setLocal(this);
         fArtist = null;
         fAlbum = null;
         fAlbumName = null;
@@ -1661,8 +1694,8 @@ public class MainActivity extends Activity {
                             lrcDoc = c.getString(11);
                             fav = c.getInt(12);
                             if (tr != null) {
-                                uriStr = DocumentsContract.buildDocumentUriUsingTree(tr, doc).toString();
-                                if (lrcDoc != null) lrcUri = DocumentsContract.buildDocumentUriUsingTree(tr, lrcDoc).toString();
+                                uriStr = CloudSource.uriFor(tr, doc);
+                                if (lrcDoc != null) lrcUri = CloudSource.uriFor(tr, lrcDoc);
                             }
                         }
                     } finally {
@@ -1675,7 +1708,9 @@ public class MainActivity extends Activity {
                 if (uriStr != null) {
                     MediaExtractor me = new MediaExtractor();
                     try {
-                        me.setDataSource(MainActivity.this, Uri.parse(uriStr), null);
+                        String infoSrc = CloudSource.resolve(MainActivity.this, uriStr);
+                        if (infoSrc == null) throw new IllegalStateException("cloud login not ready");
+                        me.setDataSource(MainActivity.this, Uri.parse(infoSrc), null);
                         for (int i = 0; i < me.getTrackCount(); i++) {
                             MediaFormat fmt = me.getTrackFormat(i);
                             String mime = fmt.getString(MediaFormat.KEY_MIME);
@@ -1754,10 +1789,10 @@ public class MainActivity extends Activity {
         String doc = c.getString(colDoc);
         if (doc == null || tree == null) return null;
         String lrc = c.getString(colLrc);
-        String lrcUri = lrc == null ? null : DocumentsContract.buildDocumentUriUsingTree(tree, lrc).toString();
+        String lrcUri = lrc == null ? null : CloudSource.uriFor(tree, lrc);
         return new Player.Track(
                 doc,
-                DocumentsContract.buildDocumentUriUsingTree(tree, doc).toString(),
+                CloudSource.uriFor(tree, doc),
                 lrcUri,
                 nz(c.getString(colTitle)),
                 nz(c.getString(colArtist)),
@@ -4659,7 +4694,7 @@ public class MainActivity extends Activity {
         empty.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                if (tree == null) pickFolder();
+                if (tree == null) askSource();
                 else if (mode == 3 && !inPl()) showCreatePlaylistDialog(null);
             }
         });
@@ -4958,6 +4993,10 @@ public class MainActivity extends Activity {
     }
 
     void embedFetchedLyrics(final LyricsFinder.SearchResult res, final Player.Track track) {
+        if (CloudSource.isCloudUri(track.uri)) {
+            Toast.makeText(this, "Lyrics can't be written into cloud files. Add a .lrc next to the song and re-run lib.py.", Toast.LENGTH_LONG).show();
+            return;
+        }
         final String embedPayload = res.embedText();
         lyricsEx.execute(new Runnable() {
             @Override
@@ -5581,9 +5620,10 @@ public class MainActivity extends Activity {
 
         // ---- Library section ----
         settingsContent.addView(settingsHeader("LIBRARY"));
-        String folderSub = tree == null ? "No folder chosen yet"
+        String folderSub = tree == null ? "Nothing chosen yet"
+                : CloudSource.cloudMode(this) ? CloudSource.describe(this)
                 : readableTreePath(tree) + (hasWritePerm(tree) ? "" : "\nRead-only \u2014 tap to enable tag write");
-        settingsContent.addView(settingsActionRow("Music folder", folderSub, v -> pickFolder()));
+        settingsContent.addView(settingsActionRow("Music source", folderSub, v -> CloudUi.chooseSource(this, true)));
         settingsContent.addView(settingsActionRow("Rescan library", "Scan for new audio files & .lrc lyrics", v -> {
             closeSettings();
             startScan();
@@ -5998,7 +6038,7 @@ public class MainActivity extends Activity {
             countTv.setText("");
         }
         if (tree == null && mode != 3) {
-            empty.setText("Tap here (or open Settings) to choose your music folder");
+            empty.setText("Tap here (or open Settings) to choose where your music is");
         } else if (plRoot) {
             empty.setText("No playlists yet.\nTap here to create one or long-press any album/song.");
         } else if (plDetail && isFavPl()) {

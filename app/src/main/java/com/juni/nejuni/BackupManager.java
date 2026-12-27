@@ -189,7 +189,7 @@ final class BackupManager {
         try {
             for (Map.Entry<String, ?> e : p.getAll().entrySet()) {
                 String k = e.getKey();
-                if ("tree".equals(k) || "reopenSettings".equals(k)) continue;
+                if ("tree".equals(k) || "reopenSettings".equals(k) || CloudSource.isCloudPref(k)) continue;
                 Object v = e.getValue();
                 if (v != null) o.put(k, v);
             }
@@ -203,7 +203,7 @@ final class BackupManager {
         Iterator<String> keys = o.keys();
         while (keys.hasNext()) {
             String k = keys.next();
-            if (skipTree && ("tree".equals(k) || "reopenSettings".equals(k))) continue;
+            if (skipTree && ("tree".equals(k) || "reopenSettings".equals(k) || CloudSource.isCloudPref(k))) continue;
             Object v = o.opt(k);
             if (v instanceof Boolean) ed.putBoolean(k, (Boolean) v);
             else if (v instanceof Integer) ed.putInt(k, (Integer) v);

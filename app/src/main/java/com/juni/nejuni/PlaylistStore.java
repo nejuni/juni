@@ -162,10 +162,10 @@ final class PlaylistStore {
                 String doc = c.getString(0);
                 if (doc == null) continue;
                 String lrc = c.getString(6);
-                String lrcUri = lrc == null ? null : DocumentsContract.buildDocumentUriUsingTree(tree, lrc).toString();
+                String lrcUri = lrc == null ? null : CloudSource.uriFor(tree, lrc);
                 out.add(new Player.Track(
                         doc,
-                        DocumentsContract.buildDocumentUriUsingTree(tree, doc).toString(),
+                        CloudSource.uriFor(tree, doc),
                         lrcUri,
                         MainActivity.nz(c.getString(1)),
                         MainActivity.nz(c.getString(2)),

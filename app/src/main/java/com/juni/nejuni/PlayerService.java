@@ -375,12 +375,36 @@ public final class PlayerService extends Service {
                 return true;
             }
         });
-        try {
-            m.setDataSource(this, Uri.parse(t.uri));
-            m.prepareAsync();
-        } catch (Exception e) {
-            postError();
-            return;
+        String src = CloudSource.resolve(this, t.uri);
+        if (src == null) {
+            // cloud login not ready on the main thread: log in in the background, then start this same player
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    final String s2 = CloudSource.resolve(PlayerService.this, t.uri);
+                    h.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (mp != m) return;
+                            try {
+                                if (s2 == null) throw new IllegalStateException("no cloud login");
+                                m.setDataSource(PlayerService.this, Uri.parse(s2));
+                                m.prepareAsync();
+                            } catch (Exception e) {
+                                postError();
+                            }
+                        }
+                    });
+                }
+            }, "cloud-play").start();
+        } else {
+            try {
+                m.setDataSource(this, Uri.parse(src));
+                m.prepareAsync();
+            } catch (Exception e) {
+                postError();
+                return;
+            }
         }
         ensureForeground(t);
         updateSession(t, false);
@@ -474,7 +498,12 @@ public final class PlayerService extends Service {
             }
         });
         try {
-            nmMp.setDataSource(this, Uri.parse(nt.uri));
+            String ns = CloudSource.resolve(this, nt.uri);
+            if (ns == null) {
+                releaseNextPlayer();
+                return;
+            }
+            nmMp.setDataSource(this, Uri.parse(ns));
             nmMp.prepareAsync();
         } catch (Exception e) {
             releaseNextPlayer();
