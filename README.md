@@ -31,6 +31,9 @@ Dependency-free Android music player (pure Java, zero external libraries) engine
 - **Bluetooth & Headset Multi-Click Controls**: Single click = Play/Pause, Double click = Next, Triple click = Previous (`KEYCODE_HEADSETHOOK` / `KEYCODE_MEDIA_PLAY_PAUSE`), plus dedicated media key and auto-pause-on-unplug support.
 - **Sleep Timer**: Timer presets with optional gradual **30-second fade-out** or stop-after-current-track mode.
 
+### Lock Screen Player
+- Cover art, large or compact clock, scrubber, controls and synced lyrics over the system lock screen. Swipe up (or press Back) to reach your PIN, pattern or fingerprint. Enable in **Settings > Lock screen**; needs **Display over other apps**.
+
 ### Lyrics & Long-Reading Comfort
 - **Offline Karaoke & Syllable Lyrics**: Supports standard LRC, Enhanced A2 (`<mm:ss.xx>`), inline timestamps, BetterLyrics paired closing stamps (`<t1><t2>`), `[bg:...]` backing vocals, duets (`{align:end}`, `v1:`/`v2:`), RTL alignment, instrumental gap indicators, feathered wavefront sweep, word lift, and held-word letter bloom.
 - **Smart Gesture Controls**: Dedicated full-screen Lyrics mode where **swipe up** smoothly reveals transport controls (auto-hides after 3s) and **swipe down** hides them immediately — keeping scrolling and taps distraction-free.
