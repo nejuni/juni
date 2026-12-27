@@ -5594,7 +5594,6 @@ public class MainActivity extends Activity {
         }
         addLockSwitch("Large clock", "Large clock above the artwork; off shows a compact one", LockScreen.LARGE, true);
         addLockSwitch("Show while paused", "Also appear when a song is paused", LockScreen.PAUSED, false);
-        addLockSwitch("Torch and Open juni buttons", "Quick buttons under the player", LockScreen.QUICK, true);
         addLockSwitch("Keep lock screen awake", "Stops the screen timing out; uses more battery", LockScreen.AWAKE, false);
     }
 

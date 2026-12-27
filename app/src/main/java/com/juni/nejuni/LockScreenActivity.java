@@ -11,8 +11,6 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.hardware.camera2.CameraCharacteristics;
-import android.hardware.camera2.CameraManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -47,27 +45,15 @@ public final class LockScreenActivity extends Activity {
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private float d;
     private ImageView backdrop, cover;
-    private TextView date, time, title, artist, elapsed, total, torchBtn;
+    private TextView date, time, title, artist, elapsed, total;
     private SeekCapsule seek;
-    private IconView play, lyricsBtn;
+    private IconView play, lyricsBtn, star;
+    private FrameLayout frame;
     private LyricsView lyrics;
     private FrameLayout stage;
     private LinearLayout root;
     private String shownUri;
     private boolean large, receiverOn;
-
-    private CameraManager cameras;
-    private String torchId;
-    private boolean torchOn;
-    private final CameraManager.TorchCallback torchCb = new CameraManager.TorchCallback() {
-        @Override
-        public void onTorchModeChanged(String id, boolean on) {
-            if (!id.equals(torchId)) return;
-            torchOn = on;
-            if (torchBtn != null) torchBtn.setBackground(pill(on ? 0xCCFFFFFF : 0x40FFFFFF));
-            if (torchBtn != null) torchBtn.setTextColor(on ? Color.BLACK : Color.WHITE);
-        }
-    };
 
     private final BroadcastReceiver unlocked = new BroadcastReceiver() {
         @Override
@@ -100,8 +86,11 @@ public final class LockScreenActivity extends Activity {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         }
         getWindow().setStatusBarColor(Color.TRANSPARENT);
-        getWindow().setNavigationBarColor(Color.BLACK);
         d = getResources().getDisplayMetrics().density;
+        // the app may not be running: load the chosen theme before drawing
+        MainActivity.amoledBg = p.getBoolean("amoledBg", false);
+        MainActivity.customAccent = p.getInt("customAccent", 0);
+        MainActivity.applyTheme(p.getInt("theme", 0));
         build(p);
 
         IntentFilter f = new IntentFilter(Intent.ACTION_USER_PRESENT);
@@ -153,7 +142,7 @@ public final class LockScreenActivity extends Activity {
     }
 
     private void build(SharedPreferences p) {
-        FrameLayout frame = new FrameLayout(this) {
+        frame = new FrameLayout(this) {
             private float downX, downY;
             private boolean swiping, eligible;
             private VelocityTracker vel;
@@ -213,11 +202,11 @@ public final class LockScreenActivity extends Activity {
 
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(24), dp(16), dp(24), dp(10));
+        root.setPadding(dp(24), dp(16), dp(24), dp(24));
         root.setFitsSystemWindows(false);
         root.setOnApplyWindowInsetsListener((v, in) -> {
             v.setPadding(dp(24), in.getSystemWindowInsetTop() + dp(16), dp(24),
-                    in.getSystemWindowInsetBottom() + dp(10));
+                    in.getSystemWindowInsetBottom() + dp(24));
             return in;
         });
         frame.addView(root, new FrameLayout.LayoutParams(-1, -1));
@@ -237,7 +226,7 @@ public final class LockScreenActivity extends Activity {
         stage.addView(cover, new FrameLayout.LayoutParams(-1, -1));
         lyrics = new LyricsView(this);
         lyrics.setBlurEnabled(p.getBoolean("lyricsBlur", true));
-        lyrics.setTint(Color.WHITE);
+        lyrics.setTint(MainActivity.LYTINT);
         lyrics.setSeekListener(ms -> {
             Player.seekTo((int) ms);
             if (Player.paused) Player.resume();
@@ -246,11 +235,10 @@ public final class LockScreenActivity extends Activity {
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, 0, 1);
         sp.topMargin = sp.bottomMargin = dp(14);
         root.addView(stage, sp);
-        showLyrics(lyricsOpen);
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(18), dp(16), dp(18), dp(10));
+        card.setPadding(dp(18), dp(18), dp(18), dp(14));
         card.setBackground(pill(0x33FFFFFF));
         title = text(19, Color.WHITE, true);
         artist = text(14, 0xB3FFFFFF, false);
@@ -287,66 +275,16 @@ public final class LockScreenActivity extends Activity {
         IconView prev = button("Previous", IconView.PREV, Player::prev);
         play = button("Play or pause", IconView.PAUSE, Player::toggle);
         IconView next = button("Next", IconView.NEXT, Player::next);
-        for (IconView b : new IconView[]{lyricsBtn, prev, play, next}) {
+        star = button("Favourite", IconView.STAR, this::toggleStar);
+        for (IconView b : new IconView[]{lyricsBtn, prev, play, next, star}) {
             controls.addView(b, new LinearLayout.LayoutParams(0, dp(58), 1));
         }
         card.addView(controls, row(-1, -2));
         root.addView(card, row(-1, -2));
 
-        if (p.getBoolean(LockScreen.QUICK, true)) quickActions();
-
-        View home = new View(this);
-        home.setBackground(pill(0xCCFFFFFF));
-        LinearLayout.LayoutParams hp = row(dp(130), dp(5));
-        hp.gravity = Gravity.CENTER_HORIZONTAL;
-        hp.topMargin = dp(14);
-        root.addView(home, hp);
-        TextView hint = text(12, 0x99FFFFFF, false);
-        hint.setText("Swipe up to unlock");
-        root.addView(hint, row(-1, -2));
+        showLyrics(lyricsOpen);
 
         setContentView(frame);
-    }
-
-    private void quickActions() {
-        LinearLayout quick = new LinearLayout(this);
-        cameras = getSystemService(CameraManager.class);
-        try {
-            for (String id : cameras.getCameraIdList()) {
-                CameraCharacteristics c = cameras.getCameraCharacteristics(id);
-                Integer facing = c.get(CameraCharacteristics.LENS_FACING);
-                if (Boolean.TRUE.equals(c.get(CameraCharacteristics.FLASH_INFO_AVAILABLE))
-                        && facing != null && facing == CameraCharacteristics.LENS_FACING_BACK) {
-                    torchId = id;
-                    break;
-                }
-            }
-        } catch (Exception ignored) {
-        }
-        if (torchId != null) {
-            torchBtn = text(13, Color.WHITE, true);
-            torchBtn.setText("Torch");
-            torchBtn.setShadowLayer(0, 0, 0, 0);
-            torchBtn.setBackground(pill(0x40FFFFFF));
-            torchBtn.setOnClickListener(v -> {
-                try {
-                    cameras.setTorchMode(torchId, !torchOn);
-                } catch (Exception ignored) {
-                }
-            });
-            quick.addView(torchBtn, row(dp(96), dp(44)));
-            cameras.registerTorchCallback(torchCb, h);
-        }
-        quick.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
-        TextView app = text(13, Color.WHITE, true);
-        app.setText("Open juni");
-        app.setBackground(pill(0x40FFFFFF));
-        app.setOnClickListener(v -> unlock(() -> startActivity(new Intent(this, MainActivity.class)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP))));
-        quick.addView(app, row(dp(110), dp(44)));
-        LinearLayout.LayoutParams qp = row(-1, -2);
-        qp.topMargin = dp(14);
-        root.addView(quick, qp);
     }
 
     private static boolean inside(View v, MotionEvent e) {
@@ -359,6 +297,11 @@ public final class LockScreenActivity extends Activity {
         lyricsOpen = open;
         lyrics.setVisibility(open ? View.VISIBLE : View.GONE);
         cover.setVisibility(open ? View.GONE : View.VISIBLE);
+        // lyrics sit on the app theme's background instead of the blurred cover
+        backdrop.setVisibility(open ? View.GONE : View.VISIBLE);
+        int bg = open ? MainActivity.BG : Color.BLACK;
+        frame.setBackgroundColor(bg);
+        getWindow().setNavigationBarColor(bg);
     }
 
     private void refresh() {
@@ -380,6 +323,7 @@ public final class LockScreenActivity extends Activity {
             setIfChanged(title, t.title);
             setIfChanged(artist, t.artist);
             loadTrack(t);
+            syncStar(t);
         }
         int pos = Math.max(0, Player.position());
         long dur = PlayerService.duration() > 0 ? PlayerService.duration() : t.dur;
@@ -388,6 +332,19 @@ public final class LockScreenActivity extends Activity {
         setIfChanged(total, stamp(dur));
         play.setType(Player.paused ? IconView.PLAY : IconView.PAUSE);
         if (lyricsOpen) lyrics.updatePlayback(pos, !Player.paused);
+    }
+
+    private void toggleStar() {
+        Player.Track t = Player.cur();
+        if (t == null || t.doc == null || t.doc.isEmpty()) return;
+        Db.toggleFav(Db.get(getApplicationContext()), t.doc);
+        syncStar(t);
+        Player.changed();
+    }
+
+    private void syncStar(Player.Track t) {
+        boolean fav = t.doc != null && Db.isFav(Db.get(getApplicationContext()), t.doc);
+        star.setType(fav ? IconView.STAR_FILLED : IconView.STAR).setColor(fav ? MainActivity.ACC : Color.WHITE);
     }
 
     private static void setIfChanged(TextView v, String s) {
@@ -406,7 +363,10 @@ public final class LockScreenActivity extends Activity {
             if (isDestroyed() || !t.uri.equals(shownUri)) return;
             cover.setImageBitmap(bitmap);
             // tiny copy stretched full-screen: a cheap blur on every API level
-            backdrop.setImageBitmap(Bitmap.createScaledBitmap(bitmap, 24, 24, true));
+            Bitmap soft = Bitmap.createScaledBitmap(bitmap, 24, 24, true);
+            // grow in steps so the blur stays smooth instead of blocky
+            for (int size = 48; size <= 192; size *= 2) soft = Bitmap.createScaledBitmap(soft, size, size, true);
+            backdrop.setImageBitmap(soft);
         });
         lyrics.setLyrics(Lyrics.Result.EMPTY);
         io.execute(() -> {
@@ -480,6 +440,7 @@ public final class LockScreenActivity extends Activity {
         LockScreen.visible = true;
         if (root != null) {
             root.setTranslationY(0);
+            shownUri = null; // pick up a star changed elsewhere
             h.removeCallbacks(tick);
             tick.run();
         }
@@ -503,7 +464,6 @@ public final class LockScreenActivity extends Activity {
         h.removeCallbacksAndMessages(null);
         io.shutdown();
         if (receiverOn) unregisterReceiver(unlocked);
-        if (torchId != null) cameras.unregisterTorchCallback(torchCb);
         super.onDestroy();
     }
 }

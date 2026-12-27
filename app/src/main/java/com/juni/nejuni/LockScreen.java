@@ -13,7 +13,7 @@ import android.provider.Settings;
 /** When the lock screen player comes up, its preferences and the access it needs. */
 final class LockScreen {
     static final String ON = "lockPlayer", LARGE = "lockLargeClock", PAUSED = "lockWhenPaused",
-            QUICK = "lockQuickActions", AWAKE = "lockKeepAwake";
+            AWAKE = "lockKeepAwake";
 
     static volatile boolean visible;
     /** Swiped or backed away during this lock: don't bring it back until the next one. */
