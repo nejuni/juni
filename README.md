@@ -57,9 +57,9 @@ Configure these repository secrets in **Settings -> Secrets and variables -> Act
 - `LASTFM_API_KEY` *(optional, enables bundled Last.fm scrobbling)*
 - `LASTFM_SECRET` *(optional)*
 
-## Cloud mode (Backblaze B2 / Cloudflare)
+## Cloud mode (Backblaze B2 / Tigris / Cloudflare)
 
 On first launch juni asks whether your music is on this phone or in the cloud. For the cloud, index
-the folder with `tools/lib.py` (Termux), upload it with rclone, and connect with a Backblaze B2 key or a
+the folder with `tools/lib.py` (Termux), upload it with rclone, and connect with a Backblaze B2 key, Tigris access keys or a
 Cloudflare Worker (`tools/worker.js`). Details are in `tools/CLOUD.md`. Thumbnails are now 256 px
 (JPEG q88, 8-bit colour); the first launch after updating re-reads covers once to rebuild them.

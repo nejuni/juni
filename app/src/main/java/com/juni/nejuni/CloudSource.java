@@ -38,7 +38,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Cloud music source: Backblaze B2 (private bucket) or Cloudflare (R2 behind your own domain).
+ * Cloud music source: Backblaze B2 (private bucket), Tigris (private bucket) or Cloudflare (R2 behind your own domain).
  * The bucket holds the audio under "music/", plus library.json, covers/, thumbs/ and lyrics/ made by lib.py.
  * Songs are stored in the normal songs table with doc = "cloud:<path>" and played through the URI
  * junicloud://m/<path>, which is turned into a real https URL (with a fresh token) only at play time.
@@ -51,13 +51,20 @@ final class CloudSource {
     static final Uri SENTINEL = Uri.parse("junicloud://root/");
 
     static final String P_SRC = "cl_src";          // "local" | "cloud"
-    static final String P_PROV = "cl_prov";        // "b2" | "cf"
+    static final String P_PROV = "cl_prov";        // "b2" | "cf" | "tg"
     static final String P_B2ID = "cl_b2id";
     static final String P_B2KEY = "cl_b2key";
     static final String P_BUCKET = "cl_bucket";
     static final String P_PREFIX = "cl_prefix";
     static final String P_CFBASE = "cl_cfbase";
     static final String P_CFTOKEN = "cl_cftoken";
+    static final String P_TGID = "cl_tgid";
+    static final String P_TGKEY = "cl_tgkey";
+    static final String P_TGBUCKET = "cl_tgbucket";
+    static final String P_TGPREFIX = "cl_tgprefix";
+
+    private static final String TG_HOST = "t3.storage.dev";
+    private static final long TG_EXPIRES_SEC = 7L * 24 * 3600;       // longest a SigV4 link may live
 
     private static final String B2_API = "https://api.backblazeb2.com/b2api/";
     private static final long TOKEN_MS = 7L * 24 * 3600 * 1000;      // B2 allows up to 7 days
@@ -79,6 +86,7 @@ final class CloudSource {
 
     static final class Cfg {
         String prov = "b2", b2id = "", b2key = "", bucket = "", prefix = "", base = "", token = "";
+        String tgid = "", tgkey = "", tgbucket = "", tgprefix = "";
     }
 
     // ------------------------------------------------------------------ config
@@ -105,6 +113,10 @@ final class CloudSource {
         g.prefix = normPrefix(p.getString(P_PREFIX, ""));
         g.base = p.getString(P_CFBASE, "");
         g.token = p.getString(P_CFTOKEN, "");
+        g.tgid = p.getString(P_TGID, "");
+        g.tgkey = p.getString(P_TGKEY, "");
+        g.tgbucket = p.getString(P_TGBUCKET, "");
+        g.tgprefix = normPrefix(p.getString(P_TGPREFIX, ""));
         return g;
     }
 
@@ -119,7 +131,9 @@ final class CloudSource {
     static void save(Context c, Cfg g) {
         sp(c).edit().putString(P_SRC, "cloud").putString(P_PROV, g.prov)
                 .putString(P_B2ID, g.b2id).putString(P_B2KEY, g.b2key).putString(P_BUCKET, g.bucket)
-                .putString(P_PREFIX, g.prefix).putString(P_CFBASE, g.base).putString(P_CFTOKEN, g.token).apply();
+                .putString(P_PREFIX, g.prefix).putString(P_CFBASE, g.base).putString(P_CFTOKEN, g.token)
+                .putString(P_TGID, g.tgid).putString(P_TGKEY, g.tgkey)
+                .putString(P_TGBUCKET, g.tgbucket).putString(P_TGPREFIX, g.tgprefix).apply();
     }
 
     static void setLocal(Context c) {
@@ -130,6 +144,9 @@ final class CloudSource {
     static String describe(Context c) {
         Cfg g = cfg(c);
         if ("cf".equals(g.prov)) return "Cloudflare \u00b7 " + g.base;
+        if ("tg".equals(g.prov)) {
+            return "Tigris \u00b7 " + g.tgbucket + (g.tgprefix.isEmpty() ? "" : "/" + g.tgprefix);
+        }
         return "Backblaze B2 \u00b7 " + g.bucket + (g.prefix.isEmpty() ? "" : "/" + g.prefix);
     }
 
@@ -183,7 +200,7 @@ final class CloudSource {
 
     /** Logs in to B2 and asks for a read token for the bucket; fills the session fields. */
     static void authorize(Context ctx, Cfg g) throws Exception {
-        if ("cf".equals(g.prov)) return;
+        if (!"b2".equals(g.prov)) return;                 // only B2 needs a login
         synchronized (AUTH) {
             if (g.b2id.isEmpty() || g.b2key.isEmpty() || g.bucket.isEmpty()) {
                 throw new Exception("Key ID, application key and bucket name are all needed");
@@ -328,6 +345,11 @@ final class CloudSource {
             String u = base + "/" + enc(g.prefix + path);
             return g.token.isEmpty() ? u : u + "?token=" + Uri.encode(g.token);
         }
+        if ("tg".equals(g.prov)) {
+            // Tigris only accepts the bucket name in the host (virtual-hosted style) for new buckets
+            return TigrisSigner.presignGet(g.tgbucket + "." + TG_HOST, g.tgprefix + path, g.tgid, g.tgkey,
+                    "auto", System.currentTimeMillis(), TG_EXPIRES_SEC);
+        }
         ensureToken(ctx, g);
         synchronized (LOCK) {
             return sDlUrl + "/file/" + Uri.encode(sBucketName) + "/" + enc(g.prefix + path)
@@ -364,6 +386,8 @@ final class CloudSource {
             if (!j.isEmpty()) m = j;
         } catch (Throwable ignored) {
         }
+        int from = body.indexOf("<Message>"), to = body.indexOf("</Message>");   // S3 / Tigris errors are XML
+        if (from >= 0 && to > from) m = body.substring(from + 9, to);
         if (m.length() > 160) m = m.substring(0, 160);
         return "HTTP " + code + (m.isEmpty() ? "" : ": " + m);
     }
@@ -451,6 +475,10 @@ final class CloudSource {
         if ("cf".equals(g.prov)) {
             String b = g.base.trim().toLowerCase();
             if (!b.startsWith("https://")) throw new Exception("The address must start with https://");
+        } else if ("tg".equals(g.prov)) {
+            if (!g.tgbucket.matches("[a-z0-9][a-z0-9-]*")) {
+                throw new Exception("The bucket name may only have small letters, numbers and hyphens");
+            }
         } else {
             authorize(ctx, g);
         }
@@ -459,8 +487,9 @@ final class CloudSource {
             raw = getBytes(urlFor(ctx, g, "library.json"), 96 * 1024 * 1024);
         } catch (Exception e) {
             if (msg(e).startsWith("HTTP 404")) {
-                throw new Exception("Logged in, but library.json is not in the bucket"
-                        + (g.prefix.isEmpty() ? "" : " folder \"" + g.prefix + "\"")
+                String folder = "tg".equals(g.prov) ? g.tgprefix : g.prefix;
+                throw new Exception("Connected, but library.json is not in the bucket"
+                        + (folder.isEmpty() ? "" : " folder \"" + folder + "\"")
                         + ". Upload the output of lib.py first.");
             }
             throw e;

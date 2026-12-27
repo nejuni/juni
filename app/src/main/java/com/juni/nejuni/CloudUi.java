@@ -11,14 +11,14 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-/** Dialogs for choosing where the music lives: this phone, Backblaze B2 or Cloudflare. */
+/** Dialogs for choosing where the music lives: this phone, Backblaze B2, Tigris or Cloudflare. */
 final class CloudUi {
     private CloudUi() {
     }
 
     /** Local or cloud. Not cancelable on the very first launch so the user has to pick one. */
     static void chooseSource(final MainActivity a, final boolean cancelable) {
-        String[] items = {"On this phone", "Cloud (Backblaze B2 or Cloudflare)"};
+        String[] items = {"On this phone", "Cloud (Backblaze B2, Tigris or Cloudflare)"};
         new AlertDialog.Builder(a)
                 .setTitle("Where is your music?")
                 .setItems(items, new DialogInterface.OnClickListener() {
@@ -33,14 +33,13 @@ final class CloudUi {
     }
 
     static void chooseProvider(final MainActivity a, final boolean cancelable) {
-        String[] items = {"Backblaze B2", "Cloudflare (R2 on your own domain)"};
+        String[] items = {"Backblaze B2", "Tigris", "Cloudflare (R2 on your own domain)"};
         new AlertDialog.Builder(a)
                 .setTitle("Which cloud?")
                 .setItems(items, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int which) {
-                        if (which == 0) form(a, true, cancelable);
-                        else form(a, false, cancelable);
+                        form(a, which == 0 ? "b2" : which == 1 ? "tg" : "cf", cancelable);
                     }
                 })
                 .setNegativeButton("Back", new DialogInterface.OnClickListener() {
@@ -74,7 +73,9 @@ final class CloudUi {
         return e;
     }
 
-    private static void form(final MainActivity a, final boolean b2, final boolean cancelable) {
+    private static void form(final MainActivity a, final String prov, final boolean cancelable) {
+        final boolean b2 = "b2".equals(prov);
+        final boolean tg = "tg".equals(prov);
         final CloudSource.Cfg old = CloudSource.cfg(a);
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -85,6 +86,11 @@ final class CloudUi {
             f2 = field(a, box, "Application key", "shown once when you create the key", old.b2key, true, false);
             f3 = field(a, box, "Bucket name", "e.g. my-music", old.bucket, false, false);
             f4 = field(a, box, "Folder in bucket (optional)", "leave empty if files are at the top", old.prefix, false, false);
+        } else if (tg) {
+            f1 = field(a, box, "Access key ID", "starts with tid_", old.tgid, false, false);
+            f2 = field(a, box, "Secret access key", "starts with tsec_", old.tgkey, true, false);
+            f3 = field(a, box, "Bucket name", "e.g. my-music", old.tgbucket, false, false);
+            f4 = field(a, box, "Folder in bucket (optional)", "leave empty if files are at the top", old.tgprefix, false, false);
         } else {
             f1 = field(a, box, "Address", "https://music.yourdomain.com", old.base, false, true);
             f2 = field(a, box, "Access token (optional)", "the TOKEN secret of your Worker", old.token, true, false);
@@ -95,7 +101,7 @@ final class CloudUi {
         sv.addView(box);
 
         final AlertDialog dlg = new AlertDialog.Builder(a)
-                .setTitle(b2 ? "Backblaze B2" : "Cloudflare")
+                .setTitle(b2 ? "Backblaze B2" : tg ? "Tigris" : "Cloudflare")
                 .setView(sv)
                 .setPositiveButton("Connect", null)
                 .setNegativeButton("Back", new DialogInterface.OnClickListener() {
@@ -111,7 +117,8 @@ final class CloudUi {
         dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                final CloudSource.Cfg g = new CloudSource.Cfg();
+                // start from the saved settings so the other providers' keys are kept
+                final CloudSource.Cfg g = CloudSource.cfg(a);
                 if (b2) {
                     g.prov = "b2";
                     g.b2id = f1.getText().toString().trim();
@@ -122,8 +129,19 @@ final class CloudUi {
                         showError(a, "Key ID, application key and bucket name are all needed.");
                         return;
                     }
+                } else if (tg) {
+                    g.prov = "tg";
+                    g.tgid = f1.getText().toString().trim();
+                    g.tgkey = f2.getText().toString().trim();
+                    g.tgbucket = f3.getText().toString().trim();
+                    g.tgprefix = CloudSource.normPrefix(f4.getText().toString());
+                    if (g.tgid.isEmpty() || g.tgkey.isEmpty() || g.tgbucket.isEmpty()) {
+                        showError(a, "Access key ID, secret access key and bucket name are all needed.");
+                        return;
+                    }
                 } else {
                     g.prov = "cf";
+                    g.prefix = "";
                     g.base = f1.getText().toString().trim();
                     g.token = f2.getText().toString().trim();
                     if (g.base.isEmpty()) {

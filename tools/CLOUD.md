@@ -19,7 +19,21 @@
 3. In the app, first launch asks "On this phone" or "Cloud".
    - Backblaze B2: Key ID, application key, bucket name (keep the bucket private; a key limited to
      that bucket with read access is enough, and it needs the `shareFiles` capability).
+   - Tigris: access key ID, secret access key, bucket name (keep the bucket private and use a
+     read-only key for that bucket).
    - Cloudflare: your domain + the Worker token (see `worker.js`).
+
+## Uploading to Tigris
+
+Create the remote once (replace the two keys):
+
+    rclone config create tigris s3 provider=Other access_key_id=tid_xxx secret_access_key=tsec_xxx \
+        endpoint=https://t3.storage.dev region=auto force_path_style=false
+
+Uploading needs a key with write access. Then use the two `rclone copy` commands above with
+`tigris:BUCKET`. To copy what is already on B2 (your B2 remote is called `b2` here):
+
+    rclone copy b2:B2BUCKET tigris:BUCKET --progress
 
 Re-run `lib.py` and the two rclone commands after adding songs, then use Settings > Rescan library.
 The key is stored only in the app's private storage and is left out of juni backups.
