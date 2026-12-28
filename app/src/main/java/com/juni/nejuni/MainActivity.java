@@ -1038,7 +1038,7 @@ public class MainActivity extends Activity {
     }
 
     /** Called by CloudUi after the login and library.json check succeeded and the details are saved. */
-    void cloudConnected(int songs) {
+    void cloudConnected(int songs, boolean wipe) {
         tree = CloudSource.SENTINEL;
         CloudSource.warm(this);
         fArtist = null;
@@ -1052,9 +1052,10 @@ public class MainActivity extends Activity {
         pendPos = 0;
         pendOff = 0;
         refreshUi();
-        LibScanner.start(this, tree, db, true);
+        LibScanner.start(this, tree, db, wipe);
         startTick();
-        Toast.makeText(this, "Connected \u2014 loading " + songs + " songs", Toast.LENGTH_LONG).show();
+        Toast.makeText(this, songs < 0 ? "Updating library\u2026" : "Connected \u2014 loading " + songs + " songs",
+                Toast.LENGTH_LONG).show();
         if (settingsOpen) rebuildSettingsRows();
         reload();
         loadStats();

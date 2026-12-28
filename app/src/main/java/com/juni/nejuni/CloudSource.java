@@ -30,6 +30,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
@@ -38,6 +40,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
+ * Several accounts can be connected at once; their library.json files are merged into one library.
+ *
  * Cloud music source: Backblaze B2 (private bucket), Tigris or Storj (private buckets) or Cloudflare (R2 behind your own domain).
  * The bucket holds the audio under "music/", plus library.json, covers/, thumbs/ and lyrics/ made by lib.py.
  * Songs are stored in the normal songs table with doc = "cloud:<path>" and played through the URI
@@ -51,22 +55,7 @@ final class CloudSource {
     static final Uri SENTINEL = Uri.parse("junicloud://root/");
 
     static final String P_SRC = "cl_src";          // "local" | "cloud"
-    static final String P_PROV = "cl_prov";        // "b2" | "cf" | "tg" | "sj"
-    static final String P_B2ID = "cl_b2id";
-    static final String P_B2KEY = "cl_b2key";
-    static final String P_BUCKET = "cl_bucket";
-    static final String P_PREFIX = "cl_prefix";
-    static final String P_CFBASE = "cl_cfbase";
-    static final String P_CFTOKEN = "cl_cftoken";
-    static final String P_TGID = "cl_tgid";
-    static final String P_TGKEY = "cl_tgkey";
-    static final String P_TGBUCKET = "cl_tgbucket";
-    static final String P_TGPREFIX = "cl_tgprefix";
-
-    static final String P_SJID = "cl_sjid";
-    static final String P_SJKEY = "cl_sjkey";
-    static final String P_SJBUCKET = "cl_sjbucket";
-    static final String P_SJPREFIX = "cl_sjprefix";
+    static final String P_ACCOUNTS = "cl_accounts";  // JSON array of accounts
 
     private static final String SJ_HOST = "gateway.storjshare.io";
     private static final String TG_HOST = "t3.storage.dev";
@@ -83,17 +72,34 @@ final class CloudSource {
     private static final Object LOCK = new Object();
     private static final Object AUTH = new Object();
     private static final Object HERO = new Object();
+    private static final String ROUTES_FILE = "cloud_routes.json";    // library path -> account id
+    private static volatile Map<String, String> routes;
     private static final AtomicBoolean refreshing = new AtomicBoolean();
-    private static String sDlUrl = "", sBucketName = "", sDlToken = "";
-    private static long sTokenExp;
+    /** B2 download tokens, one per account. */
+    private static final HashMap<String, Session> sessions = new HashMap<>();
+
+    private static final class Session {
+        String dlUrl, token;
+        long exp;
+    }
 
     private CloudSource() {
     }
 
+    /** One cloud account. "user" and "key" are the key ID and secret (unused for Cloudflare). */
     static final class Cfg {
-        String prov = "b2", b2id = "", b2key = "", bucket = "", prefix = "", base = "", token = "";
-        String tgid = "", tgkey = "", tgbucket = "", tgprefix = "";
-        String sjid = "", sjkey = "", sjbucket = "", sjprefix = "";
+        String id = "", prov = "b2", user = "", key = "", bucket = "", prefix = "", base = "", token = "";
+
+        String label() {
+            String folder = prefix.isEmpty() ? "" : "/" + prefix;
+            if ("cf".equals(prov)) return "Cloudflare \u00b7 " + base;
+            String name = "tg".equals(prov) ? "Tigris" : "sj".equals(prov) ? "Storj" : "Backblaze B2";
+            return name + " \u00b7 " + bucket + folder;
+        }
+
+        String sessionKey() {
+            return user + "\n" + key + "\n" + bucket + "\n" + prefix;
+        }
     }
 
     // ------------------------------------------------------------------ config
@@ -110,25 +116,68 @@ final class CloudSource {
         return key != null && key.startsWith("cl_");
     }
 
-    static Cfg cfg(Context c) {
+    static synchronized ArrayList<Cfg> accounts(Context c) {
+        ArrayList<Cfg> out = new ArrayList<>();
         SharedPreferences p = sp(c);
+        String json = p.getString(P_ACCOUNTS, null);
+        if (json == null) {                               // first run after the update: keep the old login
+            Cfg old = legacy(p);
+            if (old != null) {
+                out.add(old);
+                store(c, out);
+            }
+            return out;
+        }
+        try {
+            JSONArray a = new JSONArray(json);
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject o = a.getJSONObject(i);
+                Cfg g = new Cfg();
+                g.id = str(o, "id");
+                g.prov = str(o, "prov");
+                g.user = str(o, "user");
+                g.key = str(o, "key");
+                g.bucket = str(o, "bucket");
+                g.prefix = str(o, "prefix");
+                g.base = str(o, "base");
+                g.token = str(o, "token");
+                out.add(g);
+            }
+        } catch (Exception e) {
+            lastError = msg(e);
+        }
+        return out;
+    }
+
+    private static Cfg legacy(SharedPreferences p) {
         Cfg g = new Cfg();
-        g.prov = p.getString(P_PROV, "b2");
-        g.b2id = p.getString(P_B2ID, "");
-        g.b2key = p.getString(P_B2KEY, "");
-        g.bucket = p.getString(P_BUCKET, "");
-        g.prefix = normPrefix(p.getString(P_PREFIX, ""));
-        g.base = p.getString(P_CFBASE, "");
-        g.token = p.getString(P_CFTOKEN, "");
-        g.tgid = p.getString(P_TGID, "");
-        g.tgkey = p.getString(P_TGKEY, "");
-        g.tgbucket = p.getString(P_TGBUCKET, "");
-        g.tgprefix = normPrefix(p.getString(P_TGPREFIX, ""));
-        g.sjid = p.getString(P_SJID, "");
-        g.sjkey = p.getString(P_SJKEY, "");
-        g.sjbucket = p.getString(P_SJBUCKET, "");
-        g.sjprefix = normPrefix(p.getString(P_SJPREFIX, ""));
-        return g;
+        g.id = "1";
+        g.prov = p.getString("cl_prov", "b2");
+        String k = "tg".equals(g.prov) ? "cl_tg" : "sj".equals(g.prov) ? "cl_sj" : "";
+        if ("cf".equals(g.prov)) {
+            g.base = p.getString("cl_cfbase", "");
+            g.token = p.getString("cl_cftoken", "");
+            g.prefix = normPrefix(p.getString("cl_prefix", ""));
+            return g.base.isEmpty() ? null : g;
+        }
+        g.user = p.getString(k.isEmpty() ? "cl_b2id" : k + "id", "");
+        g.key = p.getString(k.isEmpty() ? "cl_b2key" : k + "key", "");
+        g.bucket = p.getString(k.isEmpty() ? "cl_bucket" : k + "bucket", "");
+        g.prefix = normPrefix(p.getString(k.isEmpty() ? "cl_prefix" : k + "prefix", ""));
+        return g.user.isEmpty() || g.bucket.isEmpty() ? null : g;
+    }
+
+    private static void store(Context c, ArrayList<Cfg> list) {
+        JSONArray a = new JSONArray();
+        try {
+            for (Cfg g : list) {
+                a.put(new JSONObject().put("id", g.id).put("prov", g.prov).put("user", g.user)
+                        .put("key", g.key).put("bucket", g.bucket).put("prefix", g.prefix)
+                        .put("base", g.base).put("token", g.token));
+            }
+        } catch (Exception ignored) {
+        }
+        sp(c).edit().putString(P_ACCOUNTS, a.toString()).apply();
     }
 
     static String normPrefix(String s) {
@@ -139,14 +188,32 @@ final class CloudSource {
         return s;
     }
 
-    static void save(Context c, Cfg g) {
-        sp(c).edit().putString(P_SRC, "cloud").putString(P_PROV, g.prov)
-                .putString(P_B2ID, g.b2id).putString(P_B2KEY, g.b2key).putString(P_BUCKET, g.bucket)
-                .putString(P_PREFIX, g.prefix).putString(P_CFBASE, g.base).putString(P_CFTOKEN, g.token)
-                .putString(P_TGID, g.tgid).putString(P_TGKEY, g.tgkey)
-                .putString(P_TGBUCKET, g.tgbucket).putString(P_TGPREFIX, g.tgprefix)
-                .putString(P_SJID, g.sjid).putString(P_SJKEY, g.sjkey)
-                .putString(P_SJBUCKET, g.sjbucket).putString(P_SJPREFIX, g.sjprefix).apply();
+    /** Adds a new account, or replaces the one with the same id, and switches to cloud mode. */
+    static synchronized void save(Context c, Cfg g) {
+        ArrayList<Cfg> list = accounts(c);
+        if (g.id.isEmpty()) g.id = Long.toHexString(System.currentTimeMillis());
+        boolean found = false;
+        for (int i = 0; i < list.size(); i++) {
+            if (list.get(i).id.equals(g.id)) {
+                list.set(i, g);
+                found = true;
+            }
+        }
+        if (!found) list.add(g);
+        store(c, list);
+        activate(c);
+    }
+
+    static synchronized void remove(Context c, String id) {
+        ArrayList<Cfg> list = accounts(c);
+        for (int i = list.size() - 1; i >= 0; i--) {
+            if (list.get(i).id.equals(id)) list.remove(i);
+        }
+        store(c, list);
+    }
+
+    static void activate(Context c) {
+        sp(c).edit().putString(P_SRC, "cloud").apply();
     }
 
     static void setLocal(Context c) {
@@ -155,24 +222,70 @@ final class CloudSource {
     }
 
     static String describe(Context c) {
-        Cfg g = cfg(c);
-        if ("cf".equals(g.prov)) return "Cloudflare \u00b7 " + g.base;
-        if ("tg".equals(g.prov)) {
-            return "Tigris \u00b7 " + g.tgbucket + (g.tgprefix.isEmpty() ? "" : "/" + g.tgprefix);
-        }
-        if ("sj".equals(g.prov)) {
-            return "Storj \u00b7 " + g.sjbucket + (g.sjprefix.isEmpty() ? "" : "/" + g.sjprefix);
-        }
-        return "Backblaze B2 \u00b7 " + g.bucket + (g.prefix.isEmpty() ? "" : "/" + g.prefix);
+        ArrayList<Cfg> list = accounts(c);
+        if (list.size() == 1) return list.get(0).label();
+        return list.size() + " cloud accounts";
     }
 
     private static void resetSession() {
         synchronized (LOCK) {
-            sDlUrl = "";
-            sBucketName = "";
-            sDlToken = "";
-            sTokenExp = 0;
+            sessions.clear();
         }
+    }
+
+    // ------------------------------------------------------------------ routes
+
+    private static Map<String, String> routes(Context c) {
+        Map<String, String> r = routes;
+        if (r != null) return r;
+        r = new HashMap<>();
+        File f = new File(c.getApplicationContext().getFilesDir(), ROUTES_FILE);
+        if (f.exists()) {
+            try (FileInputStream in = new FileInputStream(f)) {
+                JSONObject o = new JSONObject(new String(readAll(in, 32 * 1024 * 1024), StandardCharsets.UTF_8));
+                for (Iterator<String> it = o.keys(); it.hasNext(); ) {
+                    String k = it.next();
+                    r.put(k, o.getString(k));
+                }
+            } catch (Exception e) {
+                lastError = msg(e);
+            }
+        }
+        routes = r;
+        return r;
+    }
+
+    private static void saveRoutes(Context c, Map<String, String> r) {
+        routes = r;
+        File dir = c.getApplicationContext().getFilesDir();
+        File tmp = new File(dir, ROUTES_FILE + ".tmp");
+        try (FileOutputStream o = new FileOutputStream(tmp)) {
+            o.write(new JSONObject(r).toString().getBytes(StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            lastError = msg(e);
+            return;
+        }
+        if (!tmp.renameTo(new File(dir, ROUTES_FILE))) tmp.delete();
+    }
+
+    /** The account that holds a library path; unknown paths go to the first account. */
+    private static Cfg accountFor(Context c, String path) throws Exception {
+        ArrayList<Cfg> list = accounts(c);
+        if (list.isEmpty()) throw new Exception("No cloud account is set up");
+        String id = null;
+        int slash = path.indexOf('/');
+        if (path.startsWith("@") && slash > 0) id = path.substring(1, slash);
+        if (id == null) id = routes(c).get(path);
+        for (Cfg g : list) {
+            if (g.id.equals(id)) return g;
+        }
+        return list.get(0);
+    }
+
+    /** Removes the "@account/" mark that is added when two accounts use the same file name. */
+    private static String bucketPath(String path) {
+        int slash = path.indexOf('/');
+        return path.startsWith("@") && slash > 0 ? path.substring(slash + 1) : path;
     }
 
     // ------------------------------------------------------------------ uri helpers
@@ -218,15 +331,16 @@ final class CloudSource {
     static void authorize(Context ctx, Cfg g) throws Exception {
         if (!"b2".equals(g.prov)) return;                 // only B2 needs a login
         synchronized (AUTH) {
-            if (g.b2id.isEmpty() || g.b2key.isEmpty() || g.bucket.isEmpty()) {
+            if (g.user.isEmpty() || g.key.isEmpty() || g.bucket.isEmpty()) {
                 throw new Exception("Key ID, application key and bucket name are all needed");
             }
             long now = System.currentTimeMillis();
             synchronized (LOCK) {
-                if (!sDlToken.isEmpty() && sBucketName.equals(g.bucket) && sTokenExp - now > REFRESH_LEFT_MS) return;
+                Session have = sessions.get(g.sessionKey());
+                if (have != null && have.exp - now > REFRESH_LEFT_MS) return;
             }
             String basic = "Basic " + Base64.encodeToString(
-                    (g.b2id + ":" + g.b2key).getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
+                    (g.user + ":" + g.key).getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
             JSONObject a = null;
             Exception first = null;
             for (String v : new String[]{"v3", "v2"}) {
@@ -284,10 +398,11 @@ final class CloudSource {
             String token = str(da, "authorizationToken");
             if (token.isEmpty()) throw new Exception("Backblaze gave no download token");
             synchronized (LOCK) {
-                sDlUrl = dlUrl.endsWith("/") ? dlUrl.substring(0, dlUrl.length() - 1) : dlUrl;
-                sBucketName = g.bucket;
-                sDlToken = token;
-                sTokenExp = System.currentTimeMillis() + TOKEN_MS - 5 * 60 * 1000;
+                Session s = new Session();
+                s.dlUrl = dlUrl.endsWith("/") ? dlUrl.substring(0, dlUrl.length() - 1) : dlUrl;
+                s.token = token;
+                s.exp = System.currentTimeMillis() + TOKEN_MS - 5 * 60 * 1000;
+                sessions.put(g.sessionKey(), s);
             }
         }
     }
@@ -311,9 +426,13 @@ final class CloudSource {
             @Override
             public void run() {
                 try {
-                    authorize(app, cfg(app));
-                } catch (Throwable t) {
-                    lastError = msg(t);
+                    for (Cfg g : accounts(app)) {
+                        try {
+                            authorize(app, g);
+                        } catch (Throwable t) {
+                            lastError = msg(t);
+                        }
+                    }
                 } finally {
                     refreshing.set(false);
                 }
@@ -323,28 +442,31 @@ final class CloudSource {
 
     /** Call at startup so the first play does not have to wait for the login. */
     static void warm(Context ctx) {
-        if (cloudMode(ctx) && "b2".equals(cfg(ctx).prov)) kickRefresh(ctx);
+        if (cloudMode(ctx)) kickRefresh(ctx);
     }
 
-    private static void ensureToken(Context ctx, Cfg g) throws Exception {
+    private static Session ensureToken(Context ctx, Cfg g) throws Exception {
         boolean main = Looper.myLooper() == Looper.getMainLooper();
         long now = System.currentTimeMillis();
-        boolean have;
-        long left;
+        Session s;
         synchronized (LOCK) {
-            have = !sDlToken.isEmpty() && sBucketName.equals(g.bucket) && sTokenExp > now;
-            left = sTokenExp - now;
+            s = sessions.get(g.sessionKey());
         }
-        if (have && left > REFRESH_LEFT_MS) return;
+        if (s != null && s.exp <= now) s = null;
+        if (s != null && s.exp - now > REFRESH_LEFT_MS) return s;
         if (main) {                                  // never touch the network on the UI thread
             kickRefresh(ctx);
-            if (have) return;
+            if (s != null) return s;
             throw new Exception("Cloud login is not ready yet");
         }
         try {
             authorize(ctx, g);
         } catch (Exception e) {
-            if (!have) throw e;                      // the old token still works, keep using it
+            if (s != null) return s;                 // the old token still works, keep using it
+            throw e;
+        }
+        synchronized (LOCK) {
+            return sessions.get(g.sessionKey());
         }
     }
 
@@ -355,31 +477,30 @@ final class CloudSource {
     }
 
     static String urlFor(Context ctx, Cfg g, String path) throws Exception {
+        String key = g.prefix + bucketPath(path);
         if ("cf".equals(g.prov)) {
             String base = g.base.trim();
             while (base.endsWith("/")) base = base.substring(0, base.length() - 1);
-            String u = base + "/" + enc(g.prefix + path);
+            String u = base + "/" + enc(key);
             return g.token.isEmpty() ? u : u + "?token=" + Uri.encode(g.token);
         }
         if ("tg".equals(g.prov)) {
             // Tigris only accepts the bucket name in the host (virtual-hosted style) for new buckets
-            return TigrisSigner.presignGet(g.tgbucket + "." + TG_HOST, g.tgprefix + path, g.tgid, g.tgkey,
+            return TigrisSigner.presignGet(g.bucket + "." + TG_HOST, key, g.user, g.key,
                     "auto", System.currentTimeMillis(), TG_EXPIRES_SEC);
         }
         if ("sj".equals(g.prov)) {
             // Storj's gateway takes the bucket in the path; it accepts any region name when signing
-            return TigrisSigner.presignGet(SJ_HOST, g.sjbucket + "/" + g.sjprefix + path, g.sjid, g.sjkey,
+            return TigrisSigner.presignGet(SJ_HOST, g.bucket + "/" + key, g.user, g.key,
                     "us-east-1", System.currentTimeMillis(), TG_EXPIRES_SEC);
         }
-        ensureToken(ctx, g);
-        synchronized (LOCK) {
-            return sDlUrl + "/file/" + Uri.encode(sBucketName) + "/" + enc(g.prefix + path)
-                    + "?Authorization=" + Uri.encode(sDlToken);
-        }
+        Session s = ensureToken(ctx, g);
+        return s.dlUrl + "/file/" + Uri.encode(g.bucket) + "/" + enc(key)
+                + "?Authorization=" + Uri.encode(s.token);
     }
 
     static String urlFor(Context ctx, String path) throws Exception {
-        return urlFor(ctx, cfg(ctx), path);
+        return urlFor(ctx, accountFor(ctx, path), path);
     }
 
     /** Real https url for MediaPlayer, or null when the login is not ready (callers retry off the main thread). */
@@ -496,32 +617,37 @@ final class CloudSource {
         if ("cf".equals(g.prov)) {
             String b = g.base.trim().toLowerCase();
             if (!b.startsWith("https://")) throw new Exception("The address must start with https://");
-        } else if ("tg".equals(g.prov)) {
-            if (!g.tgbucket.matches("[a-z0-9][a-z0-9-]*")) {
-                throw new Exception("The bucket name may only have small letters, numbers and hyphens");
-            }
-        } else if ("sj".equals(g.prov)) {
-            if (!g.sjbucket.matches("[a-z0-9][a-z0-9.-]*")) {
+        } else if ("tg".equals(g.prov) || "sj".equals(g.prov)) {
+            if (!g.bucket.matches("[a-z0-9][a-z0-9.-]*")) {
                 throw new Exception("The bucket name may only have small letters, numbers, dots and hyphens");
             }
-        } else {
-            authorize(ctx, g);
         }
+        return library(ctx, g).length();
+    }
+
+    private static JSONArray library(Context ctx, Cfg g) throws Exception {
         byte[] raw;
         try {
+            authorize(ctx, g);
             raw = getBytes(urlFor(ctx, g, "library.json"), 96 * 1024 * 1024);
         } catch (Exception e) {
             if (msg(e).startsWith("HTTP 404")) {
-                String folder = "tg".equals(g.prov) ? g.tgprefix
-                        : "sj".equals(g.prov) ? g.sjprefix : g.prefix;
                 throw new Exception("Connected, but library.json is not in the bucket"
-                        + (folder.isEmpty() ? "" : " folder \"" + folder + "\"")
+                        + (g.prefix.isEmpty() ? "" : " folder \"" + g.prefix + "\"")
                         + ". Upload the output of lib.py first.");
             }
             throw e;
         }
-        JSONObject root = new JSONObject(new String(raw, StandardCharsets.UTF_8));
-        return root.getJSONArray("songs").length();
+        return new JSONObject(new String(raw, StandardCharsets.UTF_8)).getJSONArray("songs");
+    }
+
+    /** Gives a file of one account its library path; a name already taken by another account is marked. */
+    private static String claim(Map<String, String> route, String path, String id) {
+        if (path.isEmpty()) return path;
+        String owner = route.get(path);
+        String key = owner == null || owner.equals(id) ? path : "@" + id + "/" + path;
+        route.put(key, id);
+        return key;
     }
 
     // ------------------------------------------------------------------ library sync
@@ -570,15 +696,42 @@ final class CloudSource {
 
     private static void doSync(final Context ctx, SQLiteDatabase db, final LibScanner sc) throws Exception {
         sc.phase = 1;
-        byte[] raw = fetch(ctx, "library.json", 96 * 1024 * 1024);
-        JSONObject root = new JSONObject(new String(raw, StandardCharsets.UTF_8));
-        JSONArray arr = root.getJSONArray("songs");
-        int n = arr.length();
+        ArrayList<Cfg> accounts = accounts(ctx);
+        ArrayList<JSONArray> libs = new ArrayList<>();
+        ArrayList<String> failed = new ArrayList<>();
+        String problem = null;
+        int n = 0;
+        for (Cfg g : accounts) {
+            JSONArray a = null;
+            try {
+                a = library(ctx, g);
+                n += a.length();
+            } catch (Exception e) {
+                failed.add(g.id);
+                problem = g.label() + ": " + msg(e);
+            }
+            libs.add(a);
+        }
+        if (failed.size() == accounts.size()) {
+            throw new Exception(problem == null ? "No cloud account is set up" : problem);
+        }
+        if (problem != null) toast(ctx, "Could not update " + problem);
+
+        // an account that cannot be reached right now keeps the songs it had
+        HashMap<String, String> route = new HashMap<>();
+        for (Map.Entry<String, String> e : routes(ctx).entrySet()) {
+            if (failed.contains(e.getValue())) route.put(e.getKey(), e.getValue());
+        }
+        HashMap<String, Long> sizes = new HashMap<>();
+        sc.total = n;
 
         LinkedHashMap<String, String[]> art = new LinkedHashMap<>();   // album key -> {thumb, cover}
         db.execSQL("UPDATE songs SET seen=0");
         db.beginTransaction();
         try {
+            for (String k : route.keySet()) {
+                db.execSQL("UPDATE songs SET seen=1 WHERE doc=?", new Object[]{DOC + k});
+            }
             SQLiteStatement upd = db.compileStatement("UPDATE songs SET seen=1,folder=?,cover=?,lrc_doc=?,size=?,"
                     + "mtime=?,ext=?,meta=1,title=?,artist=?,pa=?,aartist=?,album=?,akey=?,year=?,track=?,dur=?,"
                     + "bitrate=? WHERE doc=?");
@@ -586,10 +739,18 @@ final class CloudSource {
                     + "meta,seen,title,artist,pa,aartist,album,akey,year,track,dur,bitrate)"
                     + " VALUES(?,?,?,?,?,?,?,1,1,?,?,?,?,?,?,?,?,?,?)");
             try {
-                for (int i = 0; i < n && !sc.cancel; i++) {
+                int count = 0;
+                for (int x = 0; x < accounts.size(); x++) {
+                JSONArray arr = libs.get(x);
+                String id = accounts.get(x).id;
+                for (int i = 0; arr != null && i < arr.length() && !sc.cancel; i++) {
                     JSONObject o = arr.getJSONObject(i);
                     String path = str(o, "path");
                     if (path.isEmpty()) continue;
+                    // the same file uploaded to two accounts is listed once
+                    Long other = sizes.get(path);
+                    if (other != null && other == o.optLong("size", 0) && !id.equals(route.get(path))) continue;
+                    if (other == null) sizes.put(path, o.optLong("size", 0));
                     int slash = path.lastIndexOf('/');
                     String file = slash >= 0 ? path.substring(slash + 1) : path;
                     int dot = file.lastIndexOf('.');
@@ -612,15 +773,15 @@ final class CloudSource {
                     String akey = LibScanner.key(aartist, album);
                     String pa = LibScanner.primary(artist, aartist);
 
-                    String thumb = str(o, "thumb");
-                    String cover = str(o, "cover");
-                    String lyrics = str(o, "lyrics");
+                    String thumb = claim(route, str(o, "thumb"), id);
+                    String cover = claim(route, str(o, "cover"), id);
+                    String lyrics = claim(route, str(o, "lyrics"), id);
                     String[] have = art.get(akey);
                     if (have == null || (have[0].isEmpty() && have[1].isEmpty())) {
                         art.put(akey, new String[]{thumb, cover});
                     }
 
-                    String doc = DOC + path;
+                    String doc = DOC + claim(route, path, id);
                     Object[] v = new Object[]{
                             folder, cover.isEmpty() ? null : cover, lyrics.isEmpty() ? null : DOC + lyrics,
                             o.optLong("size", 0), o.optLong("mtime", 0), str(o, "ext").toLowerCase(),
@@ -634,7 +795,8 @@ final class CloudSource {
                         bindAll(ins, 2, v);
                         ins.executeInsert();
                     }
-                    sc.found = i + 1;
+                    sc.found = ++count;
+                }
                 }
             } finally {
                 upd.close();
@@ -646,6 +808,7 @@ final class CloudSource {
         }
         if (sc.cancel) return;
         db.execSQL("DELETE FROM songs WHERE seen=0");
+        saveRoutes(ctx, route);
 
         // thumbnails for albums that do not have one on disk yet
         final ArrayList<String[]> todo = new ArrayList<>();

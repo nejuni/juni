@@ -11,6 +11,8 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.util.ArrayList;
+
 /** Dialogs for choosing where the music lives: this phone, Backblaze B2, Tigris, Storj or Cloudflare. */
 final class CloudUi {
     private CloudUi() {
@@ -25,11 +27,71 @@ final class CloudUi {
                     @Override
                     public void onClick(DialogInterface d, int which) {
                         if (which == 0) a.pickFolder();
-                        else chooseProvider(a, cancelable);
+                        else if (CloudSource.accounts(a).isEmpty()) chooseProvider(a, cancelable);
+                        else accounts(a, cancelable);
                     }
                 })
                 .setCancelable(cancelable)
                 .show();
+    }
+
+    /** The connected accounts; all of them together make up the library. */
+    static void accounts(final MainActivity a, final boolean cancelable) {
+        final ArrayList<CloudSource.Cfg> list = CloudSource.accounts(a);
+        final String[] items = new String[list.size() + 1];
+        for (int i = 0; i < list.size(); i++) items[i] = list.get(i).label();
+        items[list.size()] = "+ Add account";
+        AlertDialog.Builder b = new AlertDialog.Builder(a)
+                .setTitle("Cloud accounts")
+                .setItems(items, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        if (which == list.size()) chooseProvider(a, cancelable);
+                        else account(a, list.get(which), list.size(), cancelable);
+                    }
+                })
+                .setNegativeButton("Close", null)
+                .setCancelable(cancelable);
+        if (!CloudSource.cloudMode(a)) {
+            b.setPositiveButton("Use these", new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface d, int which) {
+                    CloudSource.activate(a);
+                    a.cloudConnected(-1, true);
+                }
+            });
+        }
+        b.show();
+    }
+
+    private static void account(final MainActivity a, final CloudSource.Cfg g, final int total,
+                                final boolean cancelable) {
+        AlertDialog.Builder b = new AlertDialog.Builder(a)
+                .setTitle(g.label())
+                .setPositiveButton("Edit", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        form(a, g.prov, g, cancelable);
+                    }
+                })
+                .setNegativeButton("Back", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        accounts(a, cancelable);
+                    }
+                });
+        if (total > 1) {
+            b.setNeutralButton("Remove", new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface d, int which) {
+                    boolean wipe = !CloudSource.cloudMode(a);
+                    CloudSource.remove(a, g.id);
+                    CloudSource.activate(a);
+                    a.cloudConnected(-1, wipe);
+                }
+            });
+        }
+        b.show();
     }
 
     static void chooseProvider(final MainActivity a, final boolean cancelable) {
@@ -39,13 +101,15 @@ final class CloudUi {
                 .setItems(items, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int which) {
-                        form(a, which == 0 ? "b2" : which == 1 ? "tg" : which == 2 ? "sj" : "cf", cancelable);
+                        String prov = which == 0 ? "b2" : which == 1 ? "tg" : which == 2 ? "sj" : "cf";
+                        form(a, prov, null, cancelable);
                     }
                 })
                 .setNegativeButton("Back", new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int which) {
-                        chooseSource(a, cancelable);
+                        if (CloudSource.accounts(a).isEmpty()) chooseSource(a, cancelable);
+                        else accounts(a, cancelable);
                     }
                 })
                 .setCancelable(false)
@@ -73,35 +137,31 @@ final class CloudUi {
         return e;
     }
 
-    private static void form(final MainActivity a, final String prov, final boolean cancelable) {
+    /** @param edit the account being changed, or null to add a new one */
+    private static void form(final MainActivity a, final String prov, final CloudSource.Cfg edit,
+                             final boolean cancelable) {
         final boolean b2 = "b2".equals(prov);
         final boolean tg = "tg".equals(prov);
         final boolean sj = "sj".equals(prov);
-        final CloudSource.Cfg old = CloudSource.cfg(a);
+        final boolean cf = "cf".equals(prov);
+        final CloudSource.Cfg old = edit != null ? edit : new CloudSource.Cfg();
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(a.dp(22), a.dp(4), a.dp(22), a.dp(4));
         final EditText f1, f2, f3, f4;
-        if (b2) {
-            f1 = field(a, box, "Key ID", "keyID from Backblaze App Keys", old.b2id, false, false);
-            f2 = field(a, box, "Application key", "shown once when you create the key", old.b2key, true, false);
-            f3 = field(a, box, "Bucket name", "e.g. my-music", old.bucket, false, false);
-            f4 = field(a, box, "Folder in bucket (optional)", "leave empty if files are at the top", old.prefix, false, false);
-        } else if (tg) {
-            f1 = field(a, box, "Access key ID", "starts with tid_", old.tgid, false, false);
-            f2 = field(a, box, "Secret access key", "starts with tsec_", old.tgkey, true, false);
-            f3 = field(a, box, "Bucket name", "e.g. my-music", old.tgbucket, false, false);
-            f4 = field(a, box, "Folder in bucket (optional)", "leave empty if files are at the top", old.tgprefix, false, false);
-        } else if (sj) {
-            f1 = field(a, box, "Access key", "from Storj S3 Credentials", old.sjid, false, false);
-            f2 = field(a, box, "Secret key", "shown once when you create it", old.sjkey, true, false);
-            f3 = field(a, box, "Bucket name", "e.g. my-music", old.sjbucket, false, false);
-            f4 = field(a, box, "Folder in bucket (optional)", "leave empty if files are at the top", old.sjprefix, false, false);
-        } else {
+        if (cf) {
             f1 = field(a, box, "Address", "https://music.yourdomain.com", old.base, false, true);
             f2 = field(a, box, "Access token (optional)", "the TOKEN secret of your Worker", old.token, true, false);
             f3 = null;
             f4 = null;
+        } else {
+            f1 = field(a, box, b2 ? "Key ID" : tg ? "Access key ID" : "Access key",
+                    b2 ? "keyID from Backblaze App Keys" : tg ? "starts with tid_" : "from Storj S3 Credentials",
+                    old.user, false, false);
+            f2 = field(a, box, b2 ? "Application key" : tg ? "Secret access key" : "Secret key",
+                    "shown once when you create it", old.key, true, false);
+            f3 = field(a, box, "Bucket name", "e.g. my-music", old.bucket, false, false);
+            f4 = field(a, box, "Folder in bucket (optional)", "leave empty if files are at the top", old.prefix, false, false);
         }
         ScrollView sv = new ScrollView(a);
         sv.addView(box);
@@ -113,7 +173,8 @@ final class CloudUi {
                 .setNegativeButton("Back", new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int which) {
-                        chooseProvider(a, cancelable);
+                        if (edit != null) accounts(a, cancelable);
+                        else chooseProvider(a, cancelable);
                     }
                 })
                 .setCancelable(false)
@@ -123,45 +184,23 @@ final class CloudUi {
         dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                // start from the saved settings so the other providers' keys are kept
-                final CloudSource.Cfg g = CloudSource.cfg(a);
-                if (b2) {
-                    g.prov = "b2";
-                    g.b2id = f1.getText().toString().trim();
-                    g.b2key = f2.getText().toString().trim();
-                    g.bucket = f3.getText().toString().trim();
-                    g.prefix = CloudSource.normPrefix(f4.getText().toString());
-                    if (g.b2id.isEmpty() || g.b2key.isEmpty() || g.bucket.isEmpty()) {
-                        showError(a, "Key ID, application key and bucket name are all needed.");
-                        return;
-                    }
-                } else if (tg) {
-                    g.prov = "tg";
-                    g.tgid = f1.getText().toString().trim();
-                    g.tgkey = f2.getText().toString().trim();
-                    g.tgbucket = f3.getText().toString().trim();
-                    g.tgprefix = CloudSource.normPrefix(f4.getText().toString());
-                    if (g.tgid.isEmpty() || g.tgkey.isEmpty() || g.tgbucket.isEmpty()) {
-                        showError(a, "Access key ID, secret access key and bucket name are all needed.");
-                        return;
-                    }
-                } else if (sj) {
-                    g.prov = "sj";
-                    g.sjid = f1.getText().toString().trim();
-                    g.sjkey = f2.getText().toString().trim();
-                    g.sjbucket = f3.getText().toString().trim();
-                    g.sjprefix = CloudSource.normPrefix(f4.getText().toString());
-                    if (g.sjid.isEmpty() || g.sjkey.isEmpty() || g.sjbucket.isEmpty()) {
-                        showError(a, "Access key, secret key and bucket name are all needed.");
-                        return;
-                    }
-                } else {
-                    g.prov = "cf";
-                    g.prefix = "";
+                final CloudSource.Cfg g = new CloudSource.Cfg();
+                g.id = old.id;
+                g.prov = prov;
+                if (cf) {
                     g.base = f1.getText().toString().trim();
                     g.token = f2.getText().toString().trim();
                     if (g.base.isEmpty()) {
                         showError(a, "Enter the address of your music domain.");
+                        return;
+                    }
+                } else {
+                    g.user = f1.getText().toString().trim();
+                    g.key = f2.getText().toString().trim();
+                    g.bucket = f3.getText().toString().trim();
+                    g.prefix = CloudSource.normPrefix(f4.getText().toString());
+                    if (g.user.isEmpty() || g.key.isEmpty() || g.bucket.isEmpty()) {
+                        showError(a, "Both keys and the bucket name are needed.");
                         return;
                     }
                 }
@@ -190,8 +229,9 @@ final class CloudUi {
                                     return;
                                 }
                                 dlg.dismiss();
+                                boolean wipe = !CloudSource.cloudMode(a);
                                 CloudSource.save(a, g);
-                                a.cloudConnected(n2);
+                                a.cloudConnected(n2, wipe);
                             }
                         });
                     }

@@ -44,5 +44,15 @@ Uploading needs a key with write access. Then use the two `rclone copy` commands
 
 Then use the two `rclone copy` commands above with `storj:BUCKET` (needs a key with write access).
 
+## Several accounts
+
+Add as many accounts as you like (Settings > Music source > Cloud > Add account). Split the music into
+folders, run `lib.py` once per folder with its own output folder, and upload each part to its own
+bucket. The app merges every `library.json` into one library.
+
+    python lib.py ~/storage/shared/cloud/part1 -o ~/storage/shared/out1
+    rclone copy ~/storage/shared/cloud/part1 account1:BUCKET/music --progress
+    rclone copy ~/storage/shared/out1 account1:BUCKET --progress --exclude "*.txt"
+
 Re-run `lib.py` and the two rclone commands after adding songs, then use Settings > Rescan library.
 The key is stored only in the app's private storage and is left out of juni backups.
