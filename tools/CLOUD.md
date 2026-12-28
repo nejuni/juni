@@ -56,3 +56,12 @@ bucket. The app merges every `library.json` into one library.
 
 Re-run `lib.py` and the two rclone commands after adding songs, then use Settings > Rescan library.
 The key is stored only in the app's private storage and is left out of juni backups.
+
+## Encrypted full backup
+Settings > BACKUP & DATA > Export everything (encrypted) saves one `.junibak` file with your settings,
+playlists, favourites, queue, listening history, every cloud account (keys, tokens) and the Last.fm login.
+It asks for a passphrase (8+ characters) twice. Import everything (encrypted) asks for it once and
+restores all of it on a new install; the library then loads from your cloud accounts again.
+The folder permission for a local library cannot be moved between installs, so pick the folder again there.
+There is no way to recover the file without the passphrase. The plain `.json` backup still leaves secrets out.
+

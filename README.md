@@ -40,6 +40,7 @@ Dependency-free Android music player (pure Java, zero external libraries) engine
 
 ### History, Backup & System Integration
 - **Listening History & Replay Stats**: On-device SQLite tracking (`History & Replay` icon in top-right header and Settings) showing **Total Listened**, **Biggest Day**, **Top Artist**, **Top Album**, **Top Song**, **Recently Played**, and **Most Played** lists.
+- **Encrypted Full Backup**: **Export / Import everything (encrypted)** saves settings, playlists, favourites, queue, EQ, listening history, cloud accounts with their keys and tokens, and the Last.fm login in one `.junibak` file locked with a passphrase (AES-256-GCM, PBKDF2-SHA256 600,000 rounds). Export asks for the passphrase twice, import once.
 - **Single-File JSON Backup & Restore**: Export and import playlists, favourites, saved queue, settings, EQ curves, and listening history from **Settings -> BACKUP & DATA** (compatible with legacy backups).
 - **Last.fm & Libre.fm Scrobbling**: Session auth, Now Playing updates, configurable duration/delay thresholds, primary-artist stripping, and persistent offline outbox retry queue.
 - **Home-Screen Widgets & Quick Settings Tile**: **juni Bar (4×1/4×2)** and **juni Compact (2×2)** home widgets plus a **Quick Settings Tile** to resume/pause your last queue without opening the app.

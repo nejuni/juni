@@ -262,6 +262,13 @@ final class CloudSource {
         }
     }
 
+    /** Forgets cached logins and library routes after a restore replaced the saved accounts. */
+    static void afterRestore(Context c) {
+        resetSession();
+        routes = null;
+        new File(c.getApplicationContext().getFilesDir(), ROUTES_FILE).delete();
+    }
+
     // ------------------------------------------------------------------ routes
 
     private static Map<String, String> routes(Context c) {

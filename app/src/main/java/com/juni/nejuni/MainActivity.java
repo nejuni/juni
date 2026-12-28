@@ -81,6 +81,10 @@ public class MainActivity extends Activity {
     static final int REQ_OPEN_M3U = 3;
     static final int REQ_EXPORT_BACKUP = 4;
     static final int REQ_IMPORT_BACKUP = 5;
+    static final int REQ_EXPORT_FULL = 6;
+    static final int REQ_IMPORT_FULL = 7;
+    /** Passphrase for the encrypted backup, held only between the passphrase dialog and the file save. */
+    private char[] pendingFullPass;
     static final long FAV_PID = PlaylistStore.FAV_PID;
     static final int PAGE_NOW = 0;
     static final int PAGE_QUEUE = 1;
@@ -1103,7 +1107,10 @@ public class MainActivity extends Activity {
     @SuppressWarnings("deprecation")
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
-        if (res != RESULT_OK || data == null || data.getData() == null) return;
+        if (res != RESULT_OK || data == null || data.getData() == null) {
+            if (req == REQ_EXPORT_FULL) clearPendingFullPass();
+            return;
+        }
         final Uri u = data.getData();
 
         if (req == REQ_CREATE_M3U) {
@@ -1150,6 +1157,50 @@ public class MainActivity extends Activity {
                         }
                     });
                 }
+            });
+            return;
+        }
+
+        if (req == REQ_EXPORT_FULL) {
+            final char[] pass = pendingFullPass;
+            pendingFullPass = null;
+            if (pass == null) return;
+            Toast.makeText(this, "Encrypting\u2026", Toast.LENGTH_SHORT).show();
+            ex.execute(() -> {
+                String msg;
+                try {
+                    byte[] file = SecureBackup.export(MainActivity.this, db, pass);
+                    SecureBackup.writeFile(MainActivity.this, u, file);
+                    msg = "Encrypted backup saved (" + (file.length / 1024 + 1) + " KB)";
+                } catch (Exception e) {
+                    msg = "Backup failed: " + e.getMessage();
+                } finally {
+                    java.util.Arrays.fill(pass, '\0');
+                }
+                final String outMsg = msg;
+                runOnUiThread(() -> Toast.makeText(MainActivity.this, outMsg, Toast.LENGTH_LONG).show());
+            });
+            return;
+        }
+
+        if (req == REQ_IMPORT_FULL) {
+            ex.execute(() -> {
+                byte[] file = null;
+                String problem = null;
+                try {
+                    file = SecureBackup.readFile(MainActivity.this, u);
+                    if (!BackupCrypto.looksLikeBackup(file)) {
+                        problem = "That is not an encrypted juni backup. Plain .json backups use Import backup.";
+                    }
+                } catch (Exception e) {
+                    problem = "Cannot read file: " + e.getMessage();
+                }
+                final byte[] fileBytes = file;
+                final String why = problem;
+                runOnUiThread(() -> {
+                    if (why != null) Toast.makeText(MainActivity.this, why, Toast.LENGTH_LONG).show();
+                    else askFullImportPass(fileBytes);
+                });
             });
             return;
         }
@@ -5356,6 +5407,74 @@ public class MainActivity extends Activity {
         }
     }
 
+    void requestExportFull() {
+        SecureUi.exportPass(this, new SecureUi.Pass() {
+            @Override
+            public void ok(char[] pass) {
+                clearPendingFullPass();
+                pendingFullPass = pass;
+                String date = new java.text.SimpleDateFormat("yyyyMMdd-HHmm", Locale.ROOT).format(new java.util.Date());
+                Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("application/octet-stream");
+                i.putExtra(Intent.EXTRA_TITLE, "juni-full-" + date + ".junibak");
+                try {
+                    startActivityForResult(i, REQ_EXPORT_FULL);
+                } catch (Exception e) {
+                    clearPendingFullPass();
+                    Toast.makeText(MainActivity.this, "Cannot open file saver", Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+    }
+
+    void clearPendingFullPass() {
+        char[] p = pendingFullPass;
+        pendingFullPass = null;
+        if (p != null) java.util.Arrays.fill(p, '\0');
+    }
+
+    void requestImportFull() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        try {
+            startActivityForResult(i, REQ_IMPORT_FULL);
+        } catch (Exception e) {
+            Toast.makeText(this, "Cannot open file picker", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    /** Asks for the passphrase once, then restores. A wrong passphrase can be retried in the same dialog. */
+    void askFullImportPass(final byte[] file) {
+        SecureUi.importPass(this, new SecureUi.Attempt() {
+            @Override
+            public String run(char[] pass) {
+                final boolean wasCloud = CloudSource.cloudMode(MainActivity.this);
+                try {
+                    final String msg = SecureBackup.restore(MainActivity.this, db, file, pass);
+                    runOnUiThread(() -> afterFullRestore(wasCloud, msg));
+                    return null;
+                } catch (BackupCrypto.WrongPassphraseException e) {
+                    return "Wrong passphrase, or the file is damaged.";
+                } catch (Exception e) {
+                    return "Restore failed: " + e.getMessage();
+                }
+            }
+        });
+    }
+
+    private void afterFullRestore(boolean wasCloud, String msg) {
+        Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+        if (CloudSource.cloudMode(this)) {
+            cloudConnected(-1, !wasCloud);      // library comes from the restored accounts
+        } else if (wasCloud) {
+            db.execSQL("DELETE FROM songs");    // the restored setup is local: drop the cloud songs
+        }
+        prefs.edit().putBoolean("reopenSettings", true).apply();
+        recreate();
+    }
+
     LinearLayout buildHistory() {
         historyView = new LinearLayout(this);
         historyView.setOrientation(LinearLayout.VERTICAL);
@@ -5681,6 +5800,11 @@ public class MainActivity extends Activity {
                 "Save playlists, favourites, queue, settings & listening history", v -> requestExportBackup()));
         settingsContent.addView(settingsActionRow("Import backup (.json)",
                 "Restore playlists, favourites, queue, settings & history", v -> requestImportBackup()));
+        settingsContent.addView(settingsActionRow("Export everything (encrypted)",
+                "One file with settings, playlists, favourites, history, cloud accounts, keys & Last.fm login",
+                v -> requestExportFull()));
+        settingsContent.addView(settingsActionRow("Import everything (encrypted)",
+                "Restore all of it from one encrypted file with your passphrase", v -> requestImportFull()));
 
         // ---- Last.fm Scrobbling section ----
         final LastFmScrobbler.Config lc = LastFmScrobbler.config(this);
