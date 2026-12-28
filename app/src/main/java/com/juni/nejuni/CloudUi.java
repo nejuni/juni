@@ -11,14 +11,14 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-/** Dialogs for choosing where the music lives: this phone, Backblaze B2, Tigris or Cloudflare. */
+/** Dialogs for choosing where the music lives: this phone, Backblaze B2, Tigris, Storj or Cloudflare. */
 final class CloudUi {
     private CloudUi() {
     }
 
     /** Local or cloud. Not cancelable on the very first launch so the user has to pick one. */
     static void chooseSource(final MainActivity a, final boolean cancelable) {
-        String[] items = {"On this phone", "Cloud (Backblaze B2, Tigris or Cloudflare)"};
+        String[] items = {"On this phone", "Cloud (Backblaze B2, Tigris, Storj or Cloudflare)"};
         new AlertDialog.Builder(a)
                 .setTitle("Where is your music?")
                 .setItems(items, new DialogInterface.OnClickListener() {
@@ -33,13 +33,13 @@ final class CloudUi {
     }
 
     static void chooseProvider(final MainActivity a, final boolean cancelable) {
-        String[] items = {"Backblaze B2", "Tigris", "Cloudflare (R2 on your own domain)"};
+        String[] items = {"Backblaze B2", "Tigris", "Storj", "Cloudflare (R2 on your own domain)"};
         new AlertDialog.Builder(a)
                 .setTitle("Which cloud?")
                 .setItems(items, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int which) {
-                        form(a, which == 0 ? "b2" : which == 1 ? "tg" : "cf", cancelable);
+                        form(a, which == 0 ? "b2" : which == 1 ? "tg" : which == 2 ? "sj" : "cf", cancelable);
                     }
                 })
                 .setNegativeButton("Back", new DialogInterface.OnClickListener() {
@@ -76,6 +76,7 @@ final class CloudUi {
     private static void form(final MainActivity a, final String prov, final boolean cancelable) {
         final boolean b2 = "b2".equals(prov);
         final boolean tg = "tg".equals(prov);
+        final boolean sj = "sj".equals(prov);
         final CloudSource.Cfg old = CloudSource.cfg(a);
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -91,6 +92,11 @@ final class CloudUi {
             f2 = field(a, box, "Secret access key", "starts with tsec_", old.tgkey, true, false);
             f3 = field(a, box, "Bucket name", "e.g. my-music", old.tgbucket, false, false);
             f4 = field(a, box, "Folder in bucket (optional)", "leave empty if files are at the top", old.tgprefix, false, false);
+        } else if (sj) {
+            f1 = field(a, box, "Access key", "from Storj S3 Credentials", old.sjid, false, false);
+            f2 = field(a, box, "Secret key", "shown once when you create it", old.sjkey, true, false);
+            f3 = field(a, box, "Bucket name", "e.g. my-music", old.sjbucket, false, false);
+            f4 = field(a, box, "Folder in bucket (optional)", "leave empty if files are at the top", old.sjprefix, false, false);
         } else {
             f1 = field(a, box, "Address", "https://music.yourdomain.com", old.base, false, true);
             f2 = field(a, box, "Access token (optional)", "the TOKEN secret of your Worker", old.token, true, false);
@@ -101,7 +107,7 @@ final class CloudUi {
         sv.addView(box);
 
         final AlertDialog dlg = new AlertDialog.Builder(a)
-                .setTitle(b2 ? "Backblaze B2" : tg ? "Tigris" : "Cloudflare")
+                .setTitle(b2 ? "Backblaze B2" : tg ? "Tigris" : sj ? "Storj" : "Cloudflare")
                 .setView(sv)
                 .setPositiveButton("Connect", null)
                 .setNegativeButton("Back", new DialogInterface.OnClickListener() {
@@ -137,6 +143,16 @@ final class CloudUi {
                     g.tgprefix = CloudSource.normPrefix(f4.getText().toString());
                     if (g.tgid.isEmpty() || g.tgkey.isEmpty() || g.tgbucket.isEmpty()) {
                         showError(a, "Access key ID, secret access key and bucket name are all needed.");
+                        return;
+                    }
+                } else if (sj) {
+                    g.prov = "sj";
+                    g.sjid = f1.getText().toString().trim();
+                    g.sjkey = f2.getText().toString().trim();
+                    g.sjbucket = f3.getText().toString().trim();
+                    g.sjprefix = CloudSource.normPrefix(f4.getText().toString());
+                    if (g.sjid.isEmpty() || g.sjkey.isEmpty() || g.sjbucket.isEmpty()) {
+                        showError(a, "Access key, secret key and bucket name are all needed.");
                         return;
                     }
                 } else {

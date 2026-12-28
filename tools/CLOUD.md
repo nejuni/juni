@@ -21,6 +21,8 @@
      that bucket with read access is enough, and it needs the `shareFiles` capability).
    - Tigris: access key ID, secret access key, bucket name (keep the bucket private and use a
      read-only key for that bucket).
+   - Storj: create "S3 Credentials" (not an Access Grant), read-only for your bucket, then enter
+     access key, secret key and bucket name.
    - Cloudflare: your domain + the Worker token (see `worker.js`).
 
 ## Uploading to Tigris
@@ -34,6 +36,13 @@ Uploading needs a key with write access. Then use the two `rclone copy` commands
 `tigris:BUCKET`. To copy what is already on B2 (your B2 remote is called `b2` here):
 
     rclone copy b2:B2BUCKET tigris:BUCKET --progress
+
+## Uploading to Storj
+
+    rclone config create storj s3 provider=Storj access_key_id=xxx secret_access_key=xxx \
+        endpoint=gateway.storjshare.io
+
+Then use the two `rclone copy` commands above with `storj:BUCKET` (needs a key with write access).
 
 Re-run `lib.py` and the two rclone commands after adding songs, then use Settings > Rescan library.
 The key is stored only in the app's private storage and is left out of juni backups.
