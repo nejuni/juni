@@ -31,6 +31,7 @@ import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -56,6 +57,7 @@ final class CloudSource {
 
     static final String P_SRC = "cl_src";          // "local" | "cloud"
     static final String P_ACCOUNTS = "cl_accounts";  // JSON array of accounts
+    private static final String P_PARKED_FAVS = "cl_parked_favs";  // favourites whose songs are not listed now
 
     private static final String SJ_HOST = "gateway.storjshare.io";
     private static final String TG_HOST = "t3.storage.dev";
@@ -89,6 +91,7 @@ final class CloudSource {
     /** One cloud account. "user" and "key" are the key ID and secret (unused for Cloudflare). */
     static final class Cfg {
         String id = "", prov = "b2", user = "", key = "", bucket = "", prefix = "", base = "", token = "";
+        boolean on = true;   // switched-off accounts stay saved but are left out of the library
 
         String label() {
             String folder = prefix.isEmpty() ? "" : "/" + prefix;
@@ -141,6 +144,7 @@ final class CloudSource {
                 g.prefix = str(o, "prefix");
                 g.base = str(o, "base");
                 g.token = str(o, "token");
+                g.on = o.optBoolean("on", true);
                 out.add(g);
             }
         } catch (Exception e) {
@@ -173,7 +177,7 @@ final class CloudSource {
             for (Cfg g : list) {
                 a.put(new JSONObject().put("id", g.id).put("prov", g.prov).put("user", g.user)
                         .put("key", g.key).put("bucket", g.bucket).put("prefix", g.prefix)
-                        .put("base", g.base).put("token", g.token));
+                        .put("base", g.base).put("token", g.token).put("on", g.on));
             }
         } catch (Exception ignored) {
         }
@@ -209,7 +213,32 @@ final class CloudSource {
         for (int i = list.size() - 1; i >= 0; i--) {
             if (list.get(i).id.equals(id)) list.remove(i);
         }
+        boolean anyOn = false;
+        for (Cfg g : list) anyOn |= g.on;
+        if (!anyOn && !list.isEmpty()) list.get(0).on = true;   // never leave every account off
         store(c, list);
+    }
+
+    /** The accounts that are switched on; only these make up the library. */
+    static ArrayList<Cfg> activeAccounts(Context c) {
+        ArrayList<Cfg> out = new ArrayList<>();
+        for (Cfg g : accounts(c)) {
+            if (g.on) out.add(g);
+        }
+        return out;
+    }
+
+    /** Switches one account on or off. Returns false if that would leave none on. */
+    static synchronized boolean setOn(Context c, String id, boolean on) {
+        ArrayList<Cfg> list = accounts(c);
+        boolean anyOn = false;
+        for (Cfg g : list) {
+            if (g.id.equals(id)) g.on = on;
+            anyOn |= g.on;
+        }
+        if (!anyOn) return false;
+        store(c, list);
+        return true;
     }
 
     static void activate(Context c) {
@@ -222,7 +251,7 @@ final class CloudSource {
     }
 
     static String describe(Context c) {
-        ArrayList<Cfg> list = accounts(c);
+        ArrayList<Cfg> list = activeAccounts(c);
         if (list.size() == 1) return list.get(0).label();
         return list.size() + " cloud accounts";
     }
@@ -270,7 +299,7 @@ final class CloudSource {
 
     /** The account that holds a library path; unknown paths go to the first account. */
     private static Cfg accountFor(Context c, String path) throws Exception {
-        ArrayList<Cfg> list = accounts(c);
+        ArrayList<Cfg> list = activeAccounts(c);
         if (list.isEmpty()) throw new Exception("No cloud account is set up");
         String id = null;
         int slash = path.indexOf('/');
@@ -426,7 +455,7 @@ final class CloudSource {
             @Override
             public void run() {
                 try {
-                    for (Cfg g : accounts(app)) {
+                    for (Cfg g : activeAccounts(app)) {
                         try {
                             authorize(app, g);
                         } catch (Throwable t) {
@@ -696,7 +725,7 @@ final class CloudSource {
 
     private static void doSync(final Context ctx, SQLiteDatabase db, final LibScanner sc) throws Exception {
         sc.phase = 1;
-        ArrayList<Cfg> accounts = accounts(ctx);
+        ArrayList<Cfg> accounts = activeAccounts(ctx);
         ArrayList<JSONArray> libs = new ArrayList<>();
         ArrayList<String> failed = new ArrayList<>();
         String problem = null;
@@ -727,6 +756,7 @@ final class CloudSource {
 
         LinkedHashMap<String, String[]> art = new LinkedHashMap<>();   // album key -> {thumb, cover}
         db.execSQL("UPDATE songs SET seen=0");
+        HashSet<String> parked = new HashSet<>(sp(ctx).getStringSet(P_PARKED_FAVS, new HashSet<String>()));
         db.beginTransaction();
         try {
             for (String k : route.keySet()) {
@@ -807,7 +837,21 @@ final class CloudSource {
             db.endTransaction();
         }
         if (sc.cancel) return;
+        // remember favourites that are about to leave the list (account switched off), restore returning ones
+        Cursor fav = db.rawQuery("SELECT doc FROM songs WHERE seen=0 AND fav=1", null);
+        try {
+            while (fav.moveToNext()) parked.add(fav.getString(0));
+        } finally {
+            fav.close();
+        }
         db.execSQL("DELETE FROM songs WHERE seen=0");
+        for (Iterator<String> it = parked.iterator(); it.hasNext(); ) {
+            String doc = it.next();
+            if (!route.containsKey(doc.substring(DOC.length()))) continue;
+            db.execSQL("UPDATE songs SET fav=1 WHERE doc=?", new Object[]{doc});
+            it.remove();
+        }
+        sp(ctx).edit().putStringSet(P_PARKED_FAVS, parked).apply();
         saveRoutes(ctx, route);
 
         // thumbnails for albums that do not have one on disk yet

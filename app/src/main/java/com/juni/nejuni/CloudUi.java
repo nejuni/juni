@@ -1,15 +1,20 @@
 package com.juni.nejuni;
 
 import android.app.AlertDialog;
+import android.content.Context;
 import android.content.DialogInterface;
 import android.text.InputType;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.Switch;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.ArrayList;
 
@@ -35,24 +40,22 @@ final class CloudUi {
                 .show();
     }
 
-    /** The connected accounts; all of them together make up the library. */
+    /** The connected accounts; the ones switched on together make up the library. */
     static void accounts(final MainActivity a, final boolean cancelable) {
         final ArrayList<CloudSource.Cfg> list = CloudSource.accounts(a);
-        final String[] items = new String[list.size() + 1];
-        for (int i = 0; i < list.size(); i++) items[i] = list.get(i).label();
-        items[list.size()] = "+ Add account";
+        final boolean live = CloudSource.cloudMode(a);
+        final String before = onState(a);
         AlertDialog.Builder b = new AlertDialog.Builder(a)
                 .setTitle("Cloud accounts")
-                .setItems(items, new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface d, int which) {
-                        if (which == list.size()) chooseProvider(a, cancelable);
-                        else account(a, list.get(which), list.size(), cancelable);
-                    }
-                })
                 .setNegativeButton("Close", null)
                 .setCancelable(cancelable);
-        if (!CloudSource.cloudMode(a)) {
+        Context c = b.getContext();   // dialog theme, so text and switches stay readable
+        LinearLayout box = new LinearLayout(c);
+        box.setOrientation(LinearLayout.VERTICAL);
+        ScrollView sv = new ScrollView(c);
+        sv.addView(box);
+        b.setView(sv);
+        if (!live) {
             b.setPositiveButton("Use these", new DialogInterface.OnClickListener() {
                 @Override
                 public void onClick(DialogInterface d, int which) {
@@ -61,7 +64,67 @@ final class CloudUi {
                 }
             });
         }
-        b.show();
+        final AlertDialog dlg = b.create();
+
+        for (final CloudSource.Cfg g : list) {
+            LinearLayout row = new LinearLayout(c);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, 0, a.dp(20), 0);
+            row.addView(accountRow(a, c, g.label(), new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    dlg.dismiss();
+                    account(a, g, list.size(), cancelable);
+                }
+            }), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            Switch sw = new Switch(c);
+            sw.setChecked(g.on);
+            sw.setContentDescription("Use " + g.label());
+            sw.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+                @Override
+                public void onCheckedChanged(CompoundButton v, boolean on) {
+                    if (!CloudSource.setOn(a, g.id, on)) {
+                        v.setChecked(true);
+                        Toast.makeText(a, "Keep at least one account on", Toast.LENGTH_SHORT).show();
+                    }
+                }
+            });
+            row.addView(sw);
+            box.addView(row);
+        }
+        box.addView(accountRow(a, c, "+ Add account", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dlg.dismiss();
+                chooseProvider(a, cancelable);
+            }
+        }));
+
+        // reload once when the dialog goes away, not on every flip of a switch
+        dlg.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override
+            public void onDismiss(DialogInterface d) {
+                if (live && CloudSource.cloudMode(a) && !before.equals(onState(a))) a.cloudConnected(-1, false);
+            }
+        });
+        dlg.show();
+    }
+
+    private static TextView accountRow(MainActivity a, Context c, String text, View.OnClickListener click) {
+        TextView t = new TextView(c);
+        t.setText(text);
+        t.setTextSize(16);
+        t.setMinHeight(a.dp(48));
+        t.setGravity(Gravity.CENTER_VERTICAL);
+        t.setPadding(a.dp(24), a.dp(8), a.dp(12), a.dp(8));
+        t.setOnClickListener(click);
+        return t;
+    }
+
+    private static String onState(MainActivity a) {
+        StringBuilder sb = new StringBuilder();
+        for (CloudSource.Cfg g : CloudSource.activeAccounts(a)) sb.append(g.id).append(',');
+        return sb.toString();
     }
 
     private static void account(final MainActivity a, final CloudSource.Cfg g, final int total,
@@ -186,6 +249,7 @@ final class CloudUi {
             public void onClick(View v) {
                 final CloudSource.Cfg g = new CloudSource.Cfg();
                 g.id = old.id;
+                g.on = old.on;            // editing does not switch an account back on
                 g.prov = prov;
                 if (cf) {
                     g.base = f1.getText().toString().trim();
