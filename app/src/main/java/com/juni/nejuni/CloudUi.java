@@ -159,8 +159,8 @@ final class CloudUi {
 
     static void chooseProvider(final MainActivity a, final boolean cancelable) {
         final String[] items = {"Backblaze B2", "Tigris", "Storj", "Cloudflare (R2 on your own domain)",
-                "Dropbox", "Google Drive", "pCloud", "Supabase"};
-        final String[] provs = {"b2", "tg", "sj", "cf", "db", "gd", "pc", "sb"};
+                "Dropbox", "Google Drive", "pCloud", "Supabase", "Impossible Cloud"};
+        final String[] provs = {"b2", "tg", "sj", "cf", "db", "gd", "pc", "sb", "ic"};
         LinearLayout rows = new LinearLayout(a);
         rows.setOrientation(LinearLayout.VERTICAL);
         ScrollView scroll = new ScrollView(a);
@@ -246,6 +246,9 @@ final class CloudUi {
         final boolean db = "db".equals(prov);
         final EditText f1, f2, f3, f4;
         final boolean sb = "sb".equals(prov);
+        final boolean ic = "ic".equals(prov);
+        final EditText icRegion = ic ? field(a, box, "Bucket region", "e.g. eu-central-2",
+                old.token.isEmpty() ? "eu-central-2" : old.token, false, false) : null;
         final EditText endpoint = sb ? field(a, box, "S3 endpoint", "paste from Storage > S3",
                 old.base.isEmpty() ? "" : "https://" + old.base + "/storage/v1/s3", false, true) : null;
         final EditText region = sb ? field(a, box, "Region", "e.g. ap-south-1",
@@ -279,7 +282,7 @@ final class CloudUi {
         sv.addView(box);
 
         final AlertDialog dlg = new AlertDialog.Builder(a)
-                .setTitle(b2 ? "Backblaze B2" : tg ? "Tigris" : sb ? "Supabase" : sj ? "Storj" : db ? "Dropbox" : pc ? "pCloud"
+                .setTitle(b2 ? "Backblaze B2" : tg ? "Tigris" : ic ? "Impossible Cloud" : sb ? "Supabase" : sj ? "Storj" : db ? "Dropbox" : pc ? "pCloud"
                         : drive ? "Google Drive" : "Cloudflare")
                 .setView(sv)
                 .setPositiveButton("Connect", null)
@@ -330,6 +333,13 @@ final class CloudUi {
                     g.key = f2.getText().toString().trim();
                     g.bucket = f3.getText().toString().trim();
                     g.prefix = CloudSource.normPrefix(f4.getText().toString());
+                    if (ic) {
+                        g.token = icRegion.getText().toString().trim().toLowerCase();
+                        if (!g.token.matches("[a-z]+-[a-z]+-[0-9]")) {
+                            showError(a, "Enter the bucket's region, such as eu-central-2.");
+                            return;
+                        }
+                    }
                     if (sb) {
                         // accept the whole endpoint URL and keep only the host
                         g.base = endpoint.getText().toString().trim().toLowerCase()

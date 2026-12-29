@@ -18,6 +18,8 @@ final class CloudHelp {
 
     private static String limits(String prov) {
         switch (prov) {
+            case "ic":
+                return "# Free limits (checked Dec 2026)\n- Trial only: 30 days, 1 TB, no card\n- No egress or request fees; fair use expects monthly downloads within the amount you store\nLimits change: check the provider pricing page.\n# Do\n- Keep your own copy of the music\n- Note the day the trial ends\n- Keep the bucket private\n# Don't\n- Do not rely on it after the trial\n- Do not share the keys\n";
             case "b2":
                 return "# Free limits (checked Dec 2026)\n- Storage: 10 GB\n- Download: free up to 3x your average storage a month, then $0.01/GB\n- Requests: standard API calls free\n- Card: not needed for private bucket\nLimits change: check the provider pricing page.\n# Do\n- Keep only the last file version\n- Use a read-only key in juni\n- Keep your own copy of the music\n# Don't\n- Do not go over 10 GB\n- Do not make the bucket public unless you accept open downloads\n";
             case "tg":
@@ -37,8 +39,12 @@ final class CloudHelp {
         }
     }
 
+    private static final String IC_START = "# Before you start (Termux, once)\nCopy lib.py (tools folder of juni) to Download.\n$ termux-setup-storage\n$ pkg update -y && pkg install -y python python-pillow rclone\n$ pip install mutagen\n# Index your music\n$ python ~/storage/shared/Download/lib.py ~/storage/shared/Music -o ~/storage/shared/juni_out\n";
+
     static String text(String prov) {
         switch (prov) {
+            case "ic":
+                return "# Impossible Cloud website\n1. Sign up for the trial at impossiblecloud.com.\n2. console.impossiblecloud.com > create a bucket. Note its region in bucket settings.\n3. Create an access key. Use a read-only one for juni if your account allows it. The secret is shown once.\n" + IC_START + "$ rclone config create ic s3 provider=Other access_key_id=KEY secret_access_key=SECRET region=REGION endpoint=https://REGION.storage.impossibleapi.net\n# Upload\n$ sh ~/storage/shared/juni_out/upload.sh ic:BUCKET\n# In juni\nBucket region, access key, secret key, bucket name. Leave folder empty.\n- The region and endpoint must match the bucket, or sign-in fails.\n";
             case "b2":
                 return "# Public or private?\n"
                         + "The app signs in with your keys either way. Choose private: with public, anyone with the address can download your songs.\n"
