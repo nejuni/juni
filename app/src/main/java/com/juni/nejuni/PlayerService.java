@@ -388,7 +388,7 @@ public final class PlayerService extends Service {
                             if (mp != m) return;
                             try {
                                 if (s2 == null) throw new IllegalStateException("no cloud login");
-                                m.setDataSource(PlayerService.this, Uri.parse(s2));
+                                m.setDataSource(PlayerService.this, Uri.parse(s2), DriveSources.headers(s2));
                                 m.prepareAsync();
                             } catch (Exception e) {
                                 postError();
@@ -399,7 +399,7 @@ public final class PlayerService extends Service {
             }, "cloud-play").start();
         } else {
             try {
-                m.setDataSource(this, Uri.parse(src));
+                m.setDataSource(this, Uri.parse(src), DriveSources.headers(src));
                 m.prepareAsync();
             } catch (Exception e) {
                 postError();
@@ -503,7 +503,7 @@ public final class PlayerService extends Service {
                 releaseNextPlayer();
                 return;
             }
-            nmMp.setDataSource(this, Uri.parse(ns));
+            nmMp.setDataSource(this, Uri.parse(ns), DriveSources.headers(ns));
             nmMp.prepareAsync();
         } catch (Exception e) {
             releaseNextPlayer();

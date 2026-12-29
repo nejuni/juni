@@ -158,13 +158,14 @@ final class CloudUi {
     }
 
     static void chooseProvider(final MainActivity a, final boolean cancelable) {
-        String[] items = {"Backblaze B2", "Tigris", "Storj", "Cloudflare (R2 on your own domain)"};
+        String[] items = {"Backblaze B2", "Tigris", "Storj", "Cloudflare (R2 on your own domain)",
+                "Dropbox", "Google Drive", "pCloud"};
         new AlertDialog.Builder(a)
                 .setTitle("Which cloud?")
                 .setItems(items, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int which) {
-                        String prov = which == 0 ? "b2" : which == 1 ? "tg" : which == 2 ? "sj" : "cf";
+                        String prov = new String[]{"b2", "tg", "sj", "cf", "db", "gd", "pc"}[which];
                         form(a, prov, null, cancelable);
                     }
                 })
@@ -211,8 +212,22 @@ final class CloudUi {
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(a.dp(22), a.dp(4), a.dp(22), a.dp(4));
+        final boolean drive = DriveSources.handles(prov);
+        final boolean pc = "pc".equals(prov);
+        final boolean db = "db".equals(prov);
         final EditText f1, f2, f3, f4;
-        if (cf) {
+        if (pc) {
+            f1 = field(a, box, "API host", "api.pcloud.com (US) or eapi.pcloud.com (Europe)",
+                    old.base.isEmpty() ? "api.pcloud.com" : old.base, false, true);
+            f2 = null;
+            f3 = field(a, box, "Token", "paste the token from rclone", old.token, true, false);
+            f4 = field(a, box, "Music folder (optional)", "e.g. juni", old.prefix, false, false);
+        } else if (drive) {
+            f1 = field(a, box, db ? "App key" : "Client ID", "from your own developer app", old.user, false, false);
+            f2 = field(a, box, db ? "App secret" : "Client secret", "from the same app", old.key, true, false);
+            f3 = field(a, box, "Token", "paste the token from rclone", old.token, true, false);
+            f4 = field(a, box, "Music folder (optional)", "e.g. juni", old.prefix, false, false);
+        } else if (cf) {
             f1 = field(a, box, "Address", "https://music.yourdomain.com", old.base, false, true);
             f2 = field(a, box, "Access token (optional)", "the TOKEN secret of your Worker", old.token, true, false);
             f3 = null;
@@ -230,7 +245,8 @@ final class CloudUi {
         sv.addView(box);
 
         final AlertDialog dlg = new AlertDialog.Builder(a)
-                .setTitle(b2 ? "Backblaze B2" : tg ? "Tigris" : sj ? "Storj" : "Cloudflare")
+                .setTitle(b2 ? "Backblaze B2" : tg ? "Tigris" : sj ? "Storj" : db ? "Dropbox" : pc ? "pCloud"
+                        : drive ? "Google Drive" : "Cloudflare")
                 .setView(sv)
                 .setPositiveButton("Connect", null)
                 .setNegativeButton("Back", new DialogInterface.OnClickListener() {
@@ -251,7 +267,24 @@ final class CloudUi {
                 g.id = old.id;
                 g.on = old.on;            // editing does not switch an account back on
                 g.prov = prov;
-                if (cf) {
+                if (drive) {
+                    g.token = DriveSources.tokenFrom(f3.getText().toString(), pc ? "access_token" : "refresh_token");
+                    g.prefix = CloudSource.normPrefix(f4.getText().toString());
+                    if (pc) {
+                        g.base = f1.getText().toString().trim().toLowerCase();
+                        if (!g.base.equals("api.pcloud.com") && !g.base.equals("eapi.pcloud.com")) {
+                            showError(a, "The host must be api.pcloud.com or eapi.pcloud.com.");
+                            return;
+                        }
+                    } else {
+                        g.user = f1.getText().toString().trim();
+                        g.key = f2.getText().toString().trim();
+                    }
+                    if (g.token.isEmpty() || (!pc && g.user.isEmpty())) {
+                        showError(a, pc ? "Paste the token." : "The app key / client ID and the token are needed.");
+                        return;
+                    }
+                } else if (cf) {
                     g.base = f1.getText().toString().trim();
                     g.token = f2.getText().toString().trim();
                     if (g.base.isEmpty()) {

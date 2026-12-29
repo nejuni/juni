@@ -65,3 +65,21 @@ restores all of it on a new install; the library then loads from your cloud acco
 The folder permission for a local library cannot be moved between installs, so pick the folder again there.
 There is no way to recover the file without the passphrase. The plain `.json` backup still leaves secrets out.
 
+
+## Dropbox, Google Drive and pCloud
+
+Upload the same layout (`music/`, `covers/`, `thumbs/`, `lyrics/`, `library.json`) into a folder such
+as `juni`, and type that folder name in the app. Sign in once with rclone, then paste the token.
+
+* Dropbox: create an app at dropbox.com/developers/apps (Full Dropbox; permissions
+  files.metadata.read, files.content.read, files.content.write; redirect URI
+  `http://localhost:53682/`).
+  `rclone config create dbx dropbox client_id=APPKEY client_secret=APPSECRET`
+* Google Drive: create a Google Cloud project, enable the Drive API, create a "Desktop app" OAuth
+  client, and set publishing status to "In production" (in "Testing" the sign-in ends after 7 days).
+  `rclone config create gdrive drive client_id=ID client_secret=SECRET scope=drive`
+* pCloud: `rclone config create pcl pcloud`
+
+`rclone config show NAME` prints the token (and the pCloud host). Then:
+
+    rclone copy ~/storage/shared/cloud/002 NAME:juni --progress --exclude "*.txt"

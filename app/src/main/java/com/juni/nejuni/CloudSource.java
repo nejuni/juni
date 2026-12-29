@@ -96,6 +96,10 @@ final class CloudSource {
         String label() {
             String folder = prefix.isEmpty() ? "" : "/" + prefix;
             if ("cf".equals(prov)) return "Cloudflare \u00b7 " + base;
+            if (DriveSources.handles(prov)) {
+                String service = "db".equals(prov) ? "Dropbox" : "gd".equals(prov) ? "Google Drive" : "pCloud";
+                return service + " \u00b7 " + (prefix.isEmpty() ? "top folder" : prefix);
+            }
             String name = "tg".equals(prov) ? "Tigris" : "sj".equals(prov) ? "Storj" : "Backblaze B2";
             return name + " \u00b7 " + bucket + folder;
         }
@@ -260,6 +264,7 @@ final class CloudSource {
         synchronized (LOCK) {
             sessions.clear();
         }
+        DriveSources.reset();
     }
 
     /** Forgets cached logins and library routes after a restore replaced the saved accounts. */
@@ -513,6 +518,7 @@ final class CloudSource {
     }
 
     static String urlFor(Context ctx, Cfg g, String path) throws Exception {
+        if (DriveSources.handles(g.prov)) return DriveSources.urlFor(g, bucketPath(path));
         String key = g.prefix + bucketPath(path);
         if ("cf".equals(g.prov)) {
             String base = g.base.trim();
@@ -615,6 +621,10 @@ final class CloudSource {
             c.setConnectTimeout(15000);
             c.setReadTimeout(30000);
             c.setRequestProperty("User-Agent", "juni");
+            Map<String, String> headers = DriveSources.headers(url);
+            if (headers != null) {
+                for (Map.Entry<String, String> h : headers.entrySet()) c.setRequestProperty(h.getKey(), h.getValue());
+            }
             int code = c.getResponseCode();
             if (code != 200) throw new Exception(errText(c, code));
             try (InputStream in = c.getInputStream()) {
@@ -631,7 +641,7 @@ final class CloudSource {
             return getBytes(urlFor(ctx, path), cap);
         } catch (Exception e) {
             String m = msg(e);
-            if (m.startsWith("HTTP 401") || m.startsWith("HTTP 403")) {
+            if (m.startsWith("HTTP 401") || m.startsWith("HTTP 403") || m.startsWith("HTTP 410")) {
                 if (Looper.myLooper() == Looper.getMainLooper()) throw e;
                 resetSession();
                 return getBytes(urlFor(ctx, path), cap);
@@ -732,6 +742,7 @@ final class CloudSource {
 
     private static void doSync(final Context ctx, SQLiteDatabase db, final LibScanner sc) throws Exception {
         sc.phase = 1;
+        DriveSources.reset();                             // see files uploaded since the last sync
         ArrayList<Cfg> accounts = activeAccounts(ctx);
         ArrayList<JSONArray> libs = new ArrayList<>();
         ArrayList<String> failed = new ArrayList<>();

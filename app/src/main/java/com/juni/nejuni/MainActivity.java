@@ -1762,7 +1762,7 @@ public class MainActivity extends Activity {
                     try {
                         String infoSrc = CloudSource.resolve(MainActivity.this, uriStr);
                         if (infoSrc == null) throw new IllegalStateException("cloud login not ready");
-                        me.setDataSource(MainActivity.this, Uri.parse(infoSrc), null);
+                        me.setDataSource(MainActivity.this, Uri.parse(infoSrc), DriveSources.headers(infoSrc));
                         for (int i = 0; i < me.getTrackCount(); i++) {
                             MediaFormat fmt = me.getTrackFormat(i);
                             String mime = fmt.getString(MediaFormat.KEY_MIME);
