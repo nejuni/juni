@@ -83,3 +83,14 @@ as `juni`, and type that folder name in the app. Sign in once with rclone, then 
 `rclone config show NAME` prints the token (and the pCloud host). Then:
 
     rclone copy ~/storage/shared/cloud/002 NAME:juni --progress --exclude "*.txt"
+
+## Supabase (private bucket)
+
+Storage > S3: turn on the S3 connection, create an access key, and note the endpoint and region.
+The free plan allows 1 GB, 50 MB per file, ASCII file names, and pauses an idle project.
+
+    rclone config create supa s3 provider=Other access_key_id=KEY secret_access_key=SECRET \
+        endpoint=https://REF.storage.supabase.co/storage/v1/s3 region=ap-south-1
+
+Upload with the two `rclone copy` commands above using `supa:BUCKET`. In the app choose Supabase.
+The keys can read, write and delete every bucket in the project, so keep them private.

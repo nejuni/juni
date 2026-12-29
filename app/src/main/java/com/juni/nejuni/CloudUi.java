@@ -159,13 +159,13 @@ final class CloudUi {
 
     static void chooseProvider(final MainActivity a, final boolean cancelable) {
         String[] items = {"Backblaze B2", "Tigris", "Storj", "Cloudflare (R2 on your own domain)",
-                "Dropbox", "Google Drive", "pCloud"};
+                "Dropbox", "Google Drive", "pCloud", "Supabase"};
         new AlertDialog.Builder(a)
                 .setTitle("Which cloud?")
                 .setItems(items, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int which) {
-                        String prov = new String[]{"b2", "tg", "sj", "cf", "db", "gd", "pc"}[which];
+                        String prov = new String[]{"b2", "tg", "sj", "cf", "db", "gd", "pc", "sb"}[which];
                         form(a, prov, null, cancelable);
                     }
                 })
@@ -216,6 +216,11 @@ final class CloudUi {
         final boolean pc = "pc".equals(prov);
         final boolean db = "db".equals(prov);
         final EditText f1, f2, f3, f4;
+        final boolean sb = "sb".equals(prov);
+        final EditText endpoint = sb ? field(a, box, "S3 endpoint", "paste from Storage > S3",
+                old.base.isEmpty() ? "" : "https://" + old.base + "/storage/v1/s3", false, true) : null;
+        final EditText region = sb ? field(a, box, "Region", "e.g. ap-south-1",
+                old.token.isEmpty() ? "ap-south-1" : old.token, false, false) : null;
         if (pc) {
             f1 = field(a, box, "API host", "api.pcloud.com (US) or eapi.pcloud.com (Europe)",
                     old.base.isEmpty() ? "api.pcloud.com" : old.base, false, true);
@@ -245,7 +250,7 @@ final class CloudUi {
         sv.addView(box);
 
         final AlertDialog dlg = new AlertDialog.Builder(a)
-                .setTitle(b2 ? "Backblaze B2" : tg ? "Tigris" : sj ? "Storj" : db ? "Dropbox" : pc ? "pCloud"
+                .setTitle(b2 ? "Backblaze B2" : tg ? "Tigris" : sb ? "Supabase" : sj ? "Storj" : db ? "Dropbox" : pc ? "pCloud"
                         : drive ? "Google Drive" : "Cloudflare")
                 .setView(sv)
                 .setPositiveButton("Connect", null)
@@ -296,6 +301,16 @@ final class CloudUi {
                     g.key = f2.getText().toString().trim();
                     g.bucket = f3.getText().toString().trim();
                     g.prefix = CloudSource.normPrefix(f4.getText().toString());
+                    if (sb) {
+                        // accept the whole endpoint URL and keep only the host
+                        g.base = endpoint.getText().toString().trim().toLowerCase()
+                                .replaceFirst("^https://", "").replaceFirst("/.*$", "");
+                        g.token = region.getText().toString().trim();
+                        if (!g.base.matches("[a-z0-9]+(\\.storage)?\\.supabase\\.co") || g.token.isEmpty()) {
+                            showError(a, "Paste the S3 endpoint and region shown in Supabase.");
+                            return;
+                        }
+                    }
                     if (g.user.isEmpty() || g.key.isEmpty() || g.bucket.isEmpty()) {
                         showError(a, "Both keys and the bucket name are needed.");
                         return;
