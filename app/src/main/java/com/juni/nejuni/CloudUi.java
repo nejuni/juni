@@ -158,17 +158,16 @@ final class CloudUi {
     }
 
     static void chooseProvider(final MainActivity a, final boolean cancelable) {
-        String[] items = {"Backblaze B2", "Tigris", "Storj", "Cloudflare (R2 on your own domain)",
+        final String[] items = {"Backblaze B2", "Tigris", "Storj", "Cloudflare (R2 on your own domain)",
                 "Dropbox", "Google Drive", "pCloud", "Supabase"};
-        new AlertDialog.Builder(a)
+        final String[] provs = {"b2", "tg", "sj", "cf", "db", "gd", "pc", "sb"};
+        LinearLayout rows = new LinearLayout(a);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        ScrollView scroll = new ScrollView(a);
+        scroll.addView(rows);
+        final AlertDialog dlg = new AlertDialog.Builder(a)
                 .setTitle("Which cloud?")
-                .setItems(items, new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface d, int which) {
-                        String prov = new String[]{"b2", "tg", "sj", "cf", "db", "gd", "pc", "sb"}[which];
-                        form(a, prov, null, cancelable);
-                    }
-                })
+                .setView(scroll)
                 .setNegativeButton("Back", new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int which) {
@@ -177,7 +176,37 @@ final class CloudUi {
                     }
                 })
                 .setCancelable(false)
-                .show();
+                .create();
+        for (int x = 0; x < items.length; x++) {
+            final int which = x;
+            LinearLayout row = new LinearLayout(a);
+            TextView name = new TextView(a);
+            name.setText(items[x]);
+            name.setTextSize(16);
+            name.setPadding(a.dp(24), a.dp(13), a.dp(8), a.dp(13));
+            name.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    dlg.dismiss();
+                    form(a, provs[which], null, cancelable);
+                }
+            });
+            TextView info = new TextView(a);
+            info.setText("\u24d8");
+            info.setContentDescription("Help for " + items[x]);
+            info.setTextSize(22);
+            info.setPadding(a.dp(16), a.dp(8), a.dp(24), a.dp(8));
+            info.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    CloudHelp.show(a, items[which], provs[which]);
+                }
+            });
+            row.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
+            row.addView(info);
+            rows.addView(row);
+        }
+        dlg.show();
     }
 
     private static EditText field(MainActivity a, LinearLayout box, String label, String hint, String value,

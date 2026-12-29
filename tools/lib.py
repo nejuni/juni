@@ -24,9 +24,12 @@ Output folder:
     unprocessed.txt   files mutagen could not read, or read without any tags
     dsd_skipped.txt   .dsf / .dff / .dsd files (skipped on purpose)
 
-Upload with rclone, keeping the same layout in the bucket:
-    rclone copy MUSIC_DIR  remote:BUCKET/music --progress
-    rclone copy juni_out   remote:BUCKET       --progress
+Some clouds (Supabase) reject file names in other scripts or with symbols such as [ # or a curly
+quote. Those files get an English-letter name in the cloud only. Your files are not renamed, and
+titles, artists and albums stay in their own language. Use --keep-names to turn this off.
+
+Upload everything with the generated script (it needs rclone):
+    sh juni_out/upload.sh remote:BUCKET
 """
 import argparse
 import base64
@@ -35,8 +38,10 @@ import io
 import json
 import os
 import re
+import shlex
 import sys
 import time
+import unicodedata
 from datetime import datetime, timezone
 
 try:
@@ -67,6 +72,56 @@ SKIP_BIN_FRAMES = {"APIC", "GEOB", "PRIV", "UFID", "MCDI", "SYLT", "ETCO",
                    "ASPI", "SEEK", "AENC", "ENCR", "GRID", "LINK", "POSS",
                    "RBUF", "RVRB", "SYTC", "CRM", "CHAP", "CTOC"}
 RE_LRC = re.compile(r"\[\d{1,3}:\d{2}")
+# characters every supported cloud accepts in a file or folder name
+RE_SAFE = re.compile(r"[A-Za-z0-9_!\-.*'() &$@=;:+,]+")
+
+
+def safe_name(name, is_file):
+    """Keep a plain name as it is; otherwise build an English-letter one that stays unique."""
+    if RE_SAFE.fullmatch(name):
+        return name
+    stem, ext = os.path.splitext(name) if is_file else (name, "")
+    # NFKD turns accented letters (e.g. Spanish) into plain letter + accent, which is then dropped
+    plain = unicodedata.normalize("NFKD", stem).encode("ascii", "ignore").decode("ascii")
+    plain = re.sub(r"[^A-Za-z0-9 _-]+", "", plain).strip(" -_")[:80] or ("song" if is_file else "folder")
+    tag = hashlib.sha1(name.encode("utf-8", "surrogateescape")).hexdigest()[:8]
+    return "%s_%s%s" % (plain, tag, ext.lower() if RE_SAFE.fullmatch(ext or "x") else "")
+
+
+def safe_path(rel):
+    parts = rel.split("/")
+    return "/".join(safe_name(p, i == len(parts) - 1) for i, p in enumerate(parts))
+
+
+def write_upload_script(out_dir, root, prefix, uploads):
+    """upload.sh: files keep their place on the phone; only the name in the cloud may differ."""
+    same = [rel for rel, cloud in uploads if cloud == rel]
+    renamed = [(rel, cloud) for rel, cloud in uploads if cloud != rel]
+    listing = os.path.join(out_dir, "same_names.txt")
+    with open(listing, "w", encoding="utf-8", errors="surrogateescape") as fh:
+        fh.write("".join(rel + "\n" for rel in same))
+    q = shlex.quote
+    lines = [
+        "#!/bin/sh",
+        "# usage: sh upload.sh remote:BUCKET",
+        'DEST="${1%/}"',
+        '[ -n "$DEST" ] || { echo "usage: sh upload.sh remote:BUCKET"; exit 1; }',
+        "FAIL=0",
+    ]
+    base = '"$DEST"/' + q(prefix) if prefix else '"$DEST"'
+    if same:
+        lines.append("rclone copy %s %s --files-from-raw %s --progress || FAIL=1"
+                     % (q(root), base, q(listing)))
+    for i, (rel, cloud) in enumerate(renamed, 1):
+        lines.append("echo %s" % q("renamed file %d of %d" % (i, len(renamed))))
+        target = (prefix + "/" + cloud) if prefix else cloud
+        lines.append('rclone copyto %s "$DEST"/%s || FAIL=1' % (q(os.path.join(root, rel)), q(target)))
+    lines.append('rclone copy %s "$DEST" --exclude "*.txt" --exclude "*.sh" --progress || FAIL=1'
+                 % q(out_dir))
+    lines.append('[ "$FAIL" = 0 ] && echo "Upload finished" || echo "Some uploads failed: run again"')
+    with open(os.path.join(out_dir, "upload.sh"), "w", encoding="utf-8", errors="surrogateescape") as fh:
+        fh.write("\n".join(lines) + "\n")
+    return len(renamed)
 
 
 def clean(s):
@@ -382,6 +437,8 @@ def main():
                     help="folder in the bucket where the audio will be uploaded (default: music)")
     ap.add_argument("--thumb", type=int, default=256, help="thumbnail short side in px (default 256)")
     ap.add_argument("--no-thumbs", action="store_true")
+    ap.add_argument("--keep-names", action="store_true",
+                    help="do not switch other-language file names to English letters in the cloud")
     a = ap.parse_args()
 
     root = os.path.abspath(os.path.expanduser(a.music_dir))
@@ -393,7 +450,7 @@ def main():
     prefix = a.prefix.strip("/")
     root_name = os.path.basename(root.rstrip(os.sep)) or "Music"
 
-    songs, unprocessed, dsd, skipped_other = [], [], [], []
+    songs, unprocessed, dsd, uploads = [], [], [], []
     t0, n = time.time(), 0
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = sorted(d for d in dirnames if not d.startswith(".") and d != "Android")
@@ -425,7 +482,15 @@ def main():
                 continue
             if note:
                 unprocessed.append("%s  |  %s" % (rel, note))
+            cloud = rel if a.keep_names else safe_path(rel)
+            folder = prefix if a.keep_names else (safe_path(prefix + "/x")[:-2] if prefix else "")
+            song["path"] = clean(folder + "/" + cloud) if folder else clean(cloud)
+            uploads.append((rel, cloud))
             songs.append(song)
+
+    renamed = write_upload_script(os.path.abspath(a.out), root,
+                                  prefix if a.keep_names or not prefix else safe_path(prefix + "/x")[:-2],
+                                  uploads)
 
     lib = {
         "version": 1,
@@ -448,12 +513,14 @@ def main():
     print("\r%s" % (" " * 40))
     print("Done in %.0fs -> %s" % (time.time() - t0, os.path.abspath(a.out)))
     print("  songs indexed        : %d" % len(songs))
+    print("  renamed in the cloud : %d  (your files are unchanged)" % renamed)
     print("  covers saved (orig)  : %d unique" % len(out.seen))
     print("  without any cover    : %d" % no_cover)
     print("  without lyrics       : %d" % no_lyrics)
     print("  covers under 500 px  : %d unique image(s) (will look soft on the player screen)" % low_albums)
     print("  DSD skipped          : %d  (dsd_skipped.txt)" % len(dsd))
     print("  not processed / notes: %d  (unprocessed.txt)" % len(unprocessed))
+    print("  upload with          : sh %s remote:BUCKET" % shlex.quote(os.path.join(os.path.abspath(a.out), "upload.sh")))
 
 
 if __name__ == "__main__":
