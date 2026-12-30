@@ -100,6 +100,7 @@ final class CloudSource {
                 String service = "db".equals(prov) ? "Dropbox" : "gd".equals(prov) ? "Google Drive" : "pCloud";
                 return service + " \u00b7 " + (prefix.isEmpty() ? "top folder" : prefix);
             }
+            if ("ip".equals(prov)) return "IPSwarm \u00b7 " + bucket + (prefix.isEmpty() ? "" : "/" + prefix);
             if ("ic".equals(prov)) return "Impossible Cloud \u00b7 " + bucket + (prefix.isEmpty() ? "" : "/" + prefix);
             if ("sb".equals(prov)) return "Supabase \u00b7 " + bucket + (prefix.isEmpty() ? "" : "/" + prefix);
             String name = "tg".equals(prov) ? "Tigris" : "sj".equals(prov) ? "Storj" : "Backblaze B2";
@@ -537,6 +538,11 @@ final class CloudSource {
             // Storj's gateway takes the bucket in the path; it accepts any region name when signing
             return TigrisSigner.presignGet(SJ_HOST, g.bucket + "/" + key, g.user, g.key,
                     "us-east-1", System.currentTimeMillis(), TG_EXPIRES_SEC);
+        }
+        if ("ip".equals(g.prov)) {
+            // Garage server: path style, region "garage"
+            return TigrisSigner.presignGet("s3.ipswarm.com", g.bucket + "/" + key, g.user, g.key,
+                    "garage", System.currentTimeMillis(), TG_EXPIRES_SEC);
         }
         if ("ic".equals(g.prov)) {
             // token = the bucket's region; a bucket only answers on its own region's endpoint

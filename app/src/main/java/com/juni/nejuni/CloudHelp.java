@@ -18,6 +18,8 @@ final class CloudHelp {
 
     private static String limits(String prov) {
         switch (prov) {
+            case "ip":
+                return "# Free limits (checked Dec 2026)\n- Storage: 10 GB, listed as free forever, no card\n- Download/egress: no traffic fee for normal use\n- Requests: no per-request fee\n- Not found: what counts as normal use\nLimits change: check the provider page.\n# Do\n- Keep your own copy of the music\n- Keep the secret key private\n# Don't\n- Do not go over 10 GB\n- Do not share your keys; the main key can delete files\n";
             case "ic":
                 return "# Free limits (checked Dec 2026)\n- Trial only: 30 days, 1 TB, no card\n- No egress or request fees; fair use expects monthly downloads within the amount you store\nLimits change: check the provider pricing page.\n# Do\n- Keep your own copy of the music\n- Note the day the trial ends\n- Keep the bucket private\n# Don't\n- Do not rely on it after the trial\n- Do not share the keys\n";
             case "b2":
@@ -43,6 +45,8 @@ final class CloudHelp {
 
     static String text(String prov) {
         switch (prov) {
+            case "ip":
+                return "# Internetport website\n1. Sign up at portal.internetport.com and order the free 10 GB object storage.\n2. Open the service page. Note Bucket, Access key and Secret key (Show).\n3. Endpoint https://s3.ipswarm.com and region garage are built into juni.\n" + IC_START + "$ rclone config create ipswarm s3 provider=Other access_key_id=KEY secret_access_key=SECRET endpoint=https://s3.ipswarm.com region=garage force_path_style=true\n# Upload\n$ sh ~/storage/shared/juni_out/upload.sh ipswarm:BUCKET\n# In juni\nAccess key, secret key, bucket name (ip-NUMBER). Leave folder empty.\n";
             case "ic":
                 return "# Impossible Cloud website\n1. Sign up for the trial at impossiblecloud.com.\n2. console.impossiblecloud.com > create a bucket. Note its region in bucket settings.\n3. Create an access key. Use a read-only one for juni if your account allows it. The secret is shown once.\n" + IC_START + "$ rclone config create ic s3 provider=Other access_key_id=KEY secret_access_key=SECRET region=REGION endpoint=https://REGION.storage.impossibleapi.net\n# Upload\n$ sh ~/storage/shared/juni_out/upload.sh ic:BUCKET\n# In juni\nBucket region, access key, secret key, bucket name. Leave folder empty.\n- The region and endpoint must match the bucket, or sign-in fails.\n";
             case "b2":
