@@ -118,8 +118,12 @@ def write_upload_script(out_dir, root, prefix, uploads):
         lines.append("echo %s" % q("renamed file %d of %d" % (i, len(renamed))))
         target = (prefix + "/" + cloud) if prefix else cloud
         lines.append('rclone copyto %s "$DEST"/%s || FAIL=1' % (q(os.path.join(root, rel)), q(target)))
-    lines.append('rclone copy %s "$DEST" --exclude "*.txt" --exclude "*.sh" --progress || FAIL=1'
+    lines.append('rclone copy %s "$DEST" --exclude "*.txt" --exclude "*.sh" --exclude "lyrics/**" --progress || FAIL=1'
                  % q(out_dir))
+    # .lrc has no known type; some clouds (DBByte) refuse it unless it is sent as text
+    lrc = q(os.path.join(out_dir, "lyrics"))
+    lines.append('[ ! -d %s ] || rclone copy %s "$DEST"/lyrics --header-upload "Content-Type: text/plain" '
+                 '--progress || FAIL=1' % (lrc, lrc))
     lines.append('[ "$FAIL" = 0 ] && echo "Upload finished" || echo "Some uploads failed: run again"')
     with open(os.path.join(out_dir, "upload.sh"), "w", encoding="utf-8", errors="surrogateescape") as fh:
         fh.write("\n".join(lines) + "\n")
