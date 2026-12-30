@@ -107,6 +107,8 @@ def write_upload_script(out_dir, root, prefix, uploads):
         'DEST="${1%/}"',
         '[ -n "$DEST" ] || { echo "usage: sh upload.sh remote:BUCKET"; exit 1; }',
         "FAIL=0",
+        # one recursive listing: fewer requests, and avoids DBByte's folder warnings
+        "export RCLONE_FAST_LIST=true",
     ]
     base = '"$DEST"/' + q(prefix) if prefix else '"$DEST"'
     if same:

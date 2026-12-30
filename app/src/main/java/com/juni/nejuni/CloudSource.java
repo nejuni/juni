@@ -100,6 +100,7 @@ final class CloudSource {
                 String service = "db".equals(prov) ? "Dropbox" : "gd".equals(prov) ? "Google Drive" : "pCloud";
                 return service + " \u00b7 " + (prefix.isEmpty() ? "top folder" : prefix);
             }
+            if ("fb".equals(prov)) return "Filebase \u00b7 " + bucket + (prefix.isEmpty() ? "" : "/" + prefix);
             if ("bb".equals(prov)) return "DBByte \u00b7 " + bucket + (prefix.isEmpty() ? "" : "/" + prefix);
             if ("ip".equals(prov)) return "IPSwarm \u00b7 " + bucket + (prefix.isEmpty() ? "" : "/" + prefix);
             if ("ic".equals(prov)) return "Impossible Cloud \u00b7 " + bucket + (prefix.isEmpty() ? "" : "/" + prefix);
@@ -539,6 +540,10 @@ final class CloudSource {
             // Storj's gateway takes the bucket in the path; it accepts any region name when signing
             return TigrisSigner.presignGet(SJ_HOST, g.bucket + "/" + key, g.user, g.key,
                     "us-east-1", System.currentTimeMillis(), TG_EXPIRES_SEC);
+        }
+        if ("fb".equals(g.prov)) {
+            return TigrisSigner.presignGet("s3.filebase.io", g.bucket + "/" + key, g.user, g.key,
+                    "auto", System.currentTimeMillis(), TG_EXPIRES_SEC);
         }
         if ("bb".equals(g.prov)) {
             // path style; the key ID is dbs_..., the secret is the dbk_ API key

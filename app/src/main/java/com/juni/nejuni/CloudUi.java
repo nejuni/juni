@@ -159,8 +159,8 @@ final class CloudUi {
 
     static void chooseProvider(final MainActivity a, final boolean cancelable) {
         final String[] items = {"Backblaze B2", "Tigris", "Storj", "Cloudflare (R2 on your own domain)",
-                "Dropbox", "Google Drive", "pCloud", "Supabase", "Impossible Cloud", "IPSwarm (Internetport)", "DBByte"};
-        final String[] provs = {"b2", "tg", "sj", "cf", "db", "gd", "pc", "sb", "ic", "ip", "bb"};
+                "Dropbox", "Google Drive", "pCloud", "Supabase", "Impossible Cloud", "IPSwarm (Internetport)", "DBByte", "Filebase"};
+        final String[] provs = {"b2", "tg", "sj", "cf", "db", "gd", "pc", "sb", "ic", "ip", "bb", "fb"};
         LinearLayout rows = new LinearLayout(a);
         rows.setOrientation(LinearLayout.VERTICAL);
         ScrollView scroll = new ScrollView(a);
@@ -282,7 +282,7 @@ final class CloudUi {
         sv.addView(box);
 
         final AlertDialog dlg = new AlertDialog.Builder(a)
-                .setTitle(b2 ? "Backblaze B2" : tg ? "Tigris" : "bb".equals(prov) ? "DBByte" : "ip".equals(prov) ? "IPSwarm" : ic ? "Impossible Cloud" : sb ? "Supabase" : sj ? "Storj" : db ? "Dropbox" : pc ? "pCloud"
+                .setTitle(b2 ? "Backblaze B2" : tg ? "Tigris" : "fb".equals(prov) ? "Filebase" : "bb".equals(prov) ? "DBByte" : "ip".equals(prov) ? "IPSwarm" : ic ? "Impossible Cloud" : sb ? "Supabase" : sj ? "Storj" : db ? "Dropbox" : pc ? "pCloud"
                         : drive ? "Google Drive" : "Cloudflare")
                 .setView(sv)
                 .setPositiveButton("Connect", null)

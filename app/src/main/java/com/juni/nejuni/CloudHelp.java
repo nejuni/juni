@@ -18,6 +18,8 @@ final class CloudHelp {
 
     private static String limits(String prov) {
         switch (prov) {
+            case "fb":
+                return "# Free limits (checked 30 Dec 2026)\n- Storage: 5 GB, shared with IPFS\n- Download: 10 GB a month, shared with IPFS (changed late Dec 2026)\n- Buckets: 1\n- Speed limit: 500 requests a second\n- Over the limit: the account can become read-only\nLimits change: check the provider pricing page.\n# Do\n- Create an S3 object storage bucket, not an IPFS one\n- Keep the bucket private\n- Keep your own copy of the music\n# Don't\n- Do not pass 5 GB\n- Do not share the secret key\n";
             case "bb":
                 return "# Free limits (checked Dec 2026)\n- Storage: 5 GB, no card\n- Bandwidth: 100 GB a month\n- Requests: 10,000 a month (uploads, covers and plays all count)\n- Buckets: 1\n- Signed links: up to 7 days\nLimits change: check the provider pricing page.\n# Do\n- Watch the request count in the dashboard\n- Keep the bucket private\n- Keep your own copy of the music\n# Don't\n- Do not pass 5 GB or 10,000 requests\n- Do not share the dbk_ API key\n";
             case "ip":
@@ -47,6 +49,8 @@ final class CloudHelp {
 
     static String text(String prov) {
         switch (prov) {
+            case "fb":
+                return "# Filebase website\n1. Sign up at console.filebase.com.\n2. Buckets > Create bucket (S3 object storage, Private).\n3. Access Keys: copy the Access key and Secret key.\n" + IC_START + "$ rclone config create filebase s3 provider=Other access_key_id=KEY secret_access_key=SECRET endpoint=https://s3.filebase.io region=auto force_path_style=true\n# Upload\n$ sh ~/storage/shared/juni_out/upload.sh filebase:BUCKET\n# In juni\nAccess key, secret key, bucket name. Leave folder empty.\n";
             case "bb":
                 return "# DBByte website\n1. Sign up at dashboard.dbbyte.com and create a bucket (Private).\n2. API keys > create a key and Copy key (dbk_...). This is your SECRET.\n3. Connect > S3 client: copy the Access key ID (dbs_...).\n" + IC_START + "$ rclone config create dbbyte s3 provider=Other access_key_id=DBS_KEY_ID secret_access_key=DBK_API_KEY endpoint=https://s3.dbbyte.com region=us-east-1 force_path_style=true\n# Upload\n$ sh ~/storage/shared/juni_out/upload.sh dbbyte:BUCKET\n# In juni\nAccess key ID (dbs_), secret = API key (dbk_), bucket name. Leave folder empty.\n";
             case "ip":
