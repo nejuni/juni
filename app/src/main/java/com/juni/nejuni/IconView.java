@@ -85,7 +85,7 @@ final class IconView extends View {
     }
 
     static RippleDrawable ripple() {
-        return new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), null, new ShapeDrawable(new OvalShape()));
+        return ThemeUi.circleRipple();
     }
 
     @Override

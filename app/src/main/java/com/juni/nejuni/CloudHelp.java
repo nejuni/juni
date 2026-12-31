@@ -1,6 +1,5 @@
 package com.juni.nejuni;
 
-import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -376,7 +375,7 @@ final class CloudHelp {
         }
         ScrollView scroll = new ScrollView(a);
         scroll.addView(box);
-        new AlertDialog.Builder(a).setTitle(title).setView(scroll).setPositiveButton("Close", null).show();
+        ThemeUi.dialog(a).setTitle(title).setView(scroll).setPositiveButton("Close", null).show();
     }
 
     private static void add(final MainActivity a, LinearLayout box, final String body,
@@ -384,14 +383,23 @@ final class CloudHelp {
         TextView t = new TextView(a);
         t.setText(body);
         t.setTextSize(heading ? 17 : command ? 12 : 14);
-        t.setPadding(0, a.dp(heading ? 14 : 4), 0, a.dp(2));
+        t.setTextColor(heading ? MainActivity.ACC : command ? MainActivity.FG
+                : MainActivity.mixColor(MainActivity.FG, MainActivity.DIM, 0.12f));
+        t.setPadding(command ? a.dp(10) : 0, a.dp(heading ? 14 : command ? 8 : 4),
+                command ? a.dp(10) : 0, a.dp(command ? 8 : 2));
         if (heading) t.setTypeface(Typeface.DEFAULT_BOLD);
-        if (command) t.setTypeface(Typeface.MONOSPACE);
+        if (command) {
+            t.setTypeface(Typeface.MONOSPACE);
+            t.setBackground(ThemeUi.roundBg(a, MainActivity.BG, 8, MainActivity.LINE, 1));
+        }
         t.setTextIsSelectable(true);
-        box.addView(t);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        if (command) lp.topMargin = a.dp(4);
+        box.addView(t, lp);
         if (!command) return;
         Button copy = new Button(a);
         copy.setText("Copy");
+        ThemeUi.styleButton(copy, true);
         copy.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -400,6 +408,9 @@ final class CloudHelp {
                 c.setPrimaryClip(ClipData.newPlainText("command", body));
             }
         });
-        box.addView(copy, new LinearLayout.LayoutParams(-2, -2));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
+        clp.topMargin = a.dp(4);
+        clp.bottomMargin = a.dp(4);
+        box.addView(copy, clp);
     }
 }

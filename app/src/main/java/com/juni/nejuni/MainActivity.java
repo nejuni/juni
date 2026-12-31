@@ -226,7 +226,7 @@ public class MainActivity extends Activity {
     List<Player.Track> pendingExportTracks;
 
     // Now Playing / Queue / Lyrics + Settings UI
-    boolean started, queueOpen, settingsOpen, historyOpen, progTicking, showTotalDuration;
+    boolean started, queueOpen, settingsOpen, historyOpen, cloudOpen, progTicking, showTotalDuration;
     boolean lyricsBlurEnabled = true;
     boolean keepLyricsAwake = true;
     View lyTopFade, lyBotFade;
@@ -236,8 +236,9 @@ public class MainActivity extends Activity {
     Lyrics.Result curLyrics = Lyrics.Result.EMPTY;
     Player.Track undoTrack;
     int undoPos = -1;
-    LinearLayout queueView, settingsView, historyView, plActionRow, selectBarHost, nowPane, qPane, lyricsPane, qUndoBar;
-    LinearLayout settingsContent, historySummaryBox;
+    LinearLayout queueView, settingsView, historyView, cloudView, plActionRow, selectBarHost, nowPane, qPane, lyricsPane, qUndoBar;
+    LinearLayout settingsContent, historySummaryBox, cloudContent;
+    String cloudOnBefore = "";
     android.widget.ListView historyList;
     int historyTab = 0; // 0 = Recent, 1 = Most played
     final ArrayList<ListeningStats.Entry> historyEntries = new ArrayList<>();
@@ -331,6 +332,7 @@ public class MainActivity extends Activity {
         amoledBg = prefs.getBoolean("amoledBg", false);
         customAccent = prefs.getInt("customAccent", 0);
         applyTheme(prefs.getInt("theme", 0));
+        ThemeUi.applyWindow(this);
         SleepTimer.fadeOutEnabled = prefs.getBoolean("sleepFade", true);
         showTotalDuration = prefs.getBoolean("showTotalDur", false);
         lyricsBlurEnabled = prefs.getBoolean("lyricsBlur", true);
@@ -361,9 +363,7 @@ public class MainActivity extends Activity {
         loadStats();
         openQueue(PAGE_NOW);
         handleExternalIntent(getIntent());
-        if (tree == null) {
-            askSource();
-        } else if (!LibScanner.running()
+        if (tree != null && !LibScanner.running()
                 && (q1("SELECT COUNT(*) FROM songs") == 0 || q1("SELECT COUNT(*) FROM songs WHERE meta=0") > 0
                 || (CloudSource.cloudMode(this) && CloudSource.shouldAutoSync()))) {
             startScan();
@@ -505,6 +505,10 @@ public class MainActivity extends Activity {
     }
 
     boolean goBack() {
+        if (cloudOpen) {
+            closeCloudDashboard();
+            return true;
+        }
         if (settingsOpen) {
             if (settingsSearchVisible()) setSettingsSearch(false);
             else closeSettings();
@@ -645,7 +649,7 @@ public class MainActivity extends Activity {
         int a = ev.getActionMasked();
         if (a == MotionEvent.ACTION_DOWN) {
             slDisarm();
-            if (settingsOpen || slideBody == null || slideRoot == null) return false;
+            if (cloudOpen || settingsOpen || historyOpen || slideBody == null || slideRoot == null) return false;
             if (queueOpen) {
                 if (playerPage != PAGE_NOW && playerPage != PAGE_QUEUE) return false;
                 float rx = ev.getRawX(), ry = ev.getRawY();
@@ -929,7 +933,7 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "No folders found", Toast.LENGTH_SHORT).show();
             return;
         }
-        new AlertDialog.Builder(this)
+        ThemeUi.dialog(this)
                 .setTitle("Folders")
                 .setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
                     @Override
@@ -1011,7 +1015,7 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33) {
             if (backHelper == null) backHelper = new BackHelper();
             backHelper.set(this,
-                    settingsOpen || historyOpen || queueOpen || qSelecting || selecting || !navStack.isEmpty() || fArtist != null || fAlbum != null || fFolder != null || inPl(),
+                    cloudOpen || settingsOpen || historyOpen || queueOpen || qSelecting || selecting || !navStack.isEmpty() || fArtist != null || fAlbum != null || fFolder != null || inPl(),
                     new Runnable() {
                         @Override
                         public void run() {
@@ -1036,11 +1040,6 @@ public class MainActivity extends Activity {
         return false;
     }
 
-    /** First launch (or "Music source" in Settings): this phone, or Backblaze B2 / Cloudflare. */
-    void askSource() {
-        CloudUi.chooseSource(this, prefs.contains("tree") || prefs.contains(CloudSource.P_SRC));
-    }
-
     /** Called by CloudUi after the login and library.json check succeeded and the details are saved. */
     void cloudConnected(int songs, boolean wipe) {
         tree = CloudSource.SENTINEL;
@@ -1060,9 +1059,11 @@ public class MainActivity extends Activity {
         startTick();
         Toast.makeText(this, songs < 0 ? "Updating library\u2026" : "Connected \u2014 loading " + songs + " songs",
                 Toast.LENGTH_LONG).show();
+        if (cloudOpen) rebuildCloudRows();
         if (settingsOpen) rebuildSettingsRows();
         reload();
         loadStats();
+        updatePlayerUi();
     }
 
     void pickFolder() {
@@ -1234,7 +1235,8 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     Toast.makeText(MainActivity.this, outMsg, Toast.LENGTH_LONG).show();
                     if (importedOk) {
-                        prefs.edit().putBoolean("reopenSettings", true).apply();
+                        Player.reloadAfterRestore(MainActivity.this);
+                        prefs.edit().putBoolean("reopenSettings", true).commit();
                         recreate();
                     }
                 });
@@ -1271,9 +1273,11 @@ public class MainActivity extends Activity {
             LibScanner.start(this, tree, db, true);
             startTick();
         }
+        if (cloudOpen) rebuildCloudRows();
         if (settingsOpen) rebuildSettingsRows();
         reload();
         loadStats();
+        updatePlayerUi();
     }
 
     private static String leafName(String path) {
@@ -1283,7 +1287,7 @@ public class MainActivity extends Activity {
 
     void startScan() {
         if (tree == null) {
-            pickFolder();
+            openCloudDashboard();
             return;
         }
         if (LibScanner.running()) return;
@@ -1687,7 +1691,7 @@ public class MainActivity extends Activity {
                         @Override
                         public void run() {
                             if (isDestroyed()) return;
-                            new AlertDialog.Builder(MainActivity.this).setTitle("Library stats")
+                            ThemeUi.dialog(MainActivity.this).setTitle("Library stats")
                                     .setMessage(msg).setPositiveButton("OK", null).show();
                         }
                     });
@@ -1818,7 +1822,7 @@ public class MainActivity extends Activity {
                     @Override
                     public void run() {
                         if (isDestroyed()) return;
-                        new AlertDialog.Builder(MainActivity.this).setTitle(dialogTitle).setMessage(msg)
+                        ThemeUi.dialog(MainActivity.this).setTitle(dialogTitle).setMessage(msg)
                                 .setPositiveButton("OK", null).show();
                     }
                 });
@@ -1990,13 +1994,14 @@ public class MainActivity extends Activity {
         final EditText input = new EditText(this);
         input.setHint("Playlist name");
         input.setSingleLine(true);
-        input.setTextColor(FG);
-        input.setHintTextColor(DIM);
+        ThemeUi.styleEditText(input);
         int pad = dp(18);
-        input.setPadding(pad, pad, pad, pad);
-        new AlertDialog.Builder(this)
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setPadding(pad, dp(8), pad, dp(4));
+        wrap.addView(input, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        ThemeUi.dialog(this)
                 .setTitle("New playlist")
-                .setView(input)
+                .setView(wrap)
                 .setPositiveButton("Create", new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int w) {
@@ -2034,7 +2039,7 @@ public class MainActivity extends Activity {
         } finally {
             c.close();
         }
-        new AlertDialog.Builder(this)
+        ThemeUi.dialog(this)
                 .setTitle("Add to playlist")
                 .setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
                     @Override
@@ -2077,7 +2082,7 @@ public class MainActivity extends Activity {
             final long pid = Long.parseLong(key);
             if (pid == FAV_PID) {
                 String[] items = new String[]{"Play", "Play next", "Add to queue", "Export .m3u"};
-                new AlertDialog.Builder(this).setTitle(name).setItems(items, new DialogInterface.OnClickListener() {
+                ThemeUi.dialog(this).setTitle(name).setItems(items, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int which) {
                         if (which <= 2) playPlaylist(FAV_PID, which, 0);
@@ -2087,7 +2092,7 @@ public class MainActivity extends Activity {
                 return;
             }
             String[] items = new String[]{"Play", "Play next", "Add to queue", "Rename", "Export .m3u", "Delete"};
-            new AlertDialog.Builder(this).setTitle(name).setItems(items, new DialogInterface.OnClickListener() {
+            ThemeUi.dialog(this).setTitle(name).setItems(items, new DialogInterface.OnClickListener() {
                 @Override
                 public void onClick(DialogInterface d, int which) {
                     if (which <= 2) {
@@ -2096,9 +2101,11 @@ public class MainActivity extends Activity {
                         final EditText in = new EditText(MainActivity.this);
                         in.setText(name);
                         in.setSingleLine(true);
-                        in.setTextColor(FG);
-                        in.setPadding(dp(18), dp(14), dp(18), dp(14));
-                        new AlertDialog.Builder(MainActivity.this).setTitle("Rename playlist").setView(in)
+                        ThemeUi.styleEditText(in);
+                        LinearLayout wrap = new LinearLayout(MainActivity.this);
+                        wrap.setPadding(dp(18), dp(8), dp(18), dp(4));
+                        wrap.addView(in, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                        ThemeUi.dialog(MainActivity.this).setTitle("Rename playlist").setView(wrap)
                                 .setPositiveButton("Save", new DialogInterface.OnClickListener() {
                                     @Override
                                     public void onClick(DialogInterface d2, int w2) {
@@ -2109,7 +2116,7 @@ public class MainActivity extends Activity {
                     } else if (which == 4) {
                         requestCreateM3u(name, pid, null);
                     } else if (which == 5) {
-                        new AlertDialog.Builder(MainActivity.this)
+                        ThemeUi.dialog(MainActivity.this)
                                 .setTitle("Delete playlist?")
                                 .setMessage("Delete \"" + name + "\"?")
                                 .setPositiveButton("Delete", new DialogInterface.OnClickListener() {
@@ -2128,7 +2135,7 @@ public class MainActivity extends Activity {
         if (m == 4) { // song inside playlist (including Favourites)
             if (isFavPl()) {
                 String[] items = new String[]{"Play", "Play next", "Add to queue", "Remove from Favourites", "Add to playlist", "Details"};
-                new AlertDialog.Builder(this).setTitle(name).setItems(items, new DialogInterface.OnClickListener() {
+                ThemeUi.dialog(this).setTitle(name).setItems(items, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int which) {
                         if (which == 5) showSong(Long.parseLong(key));
@@ -2144,7 +2151,7 @@ public class MainActivity extends Activity {
                 return;
             }
             String[] items = new String[]{"Play", "Play next", "Add to queue", "Remove from playlist", "Details"};
-            new AlertDialog.Builder(this).setTitle(name).setItems(items, new DialogInterface.OnClickListener() {
+            ThemeUi.dialog(this).setTitle(name).setItems(items, new DialogInterface.OnClickListener() {
                 @Override
                 public void onClick(DialogInterface d, int which) {
                     if (which == 4) showSong(Long.parseLong(key));
@@ -2163,7 +2170,7 @@ public class MainActivity extends Activity {
             String[] items = new String[]{"Play", "Play next", "Add to queue",
                     isFav ? "Remove from Favourites" : "Add to Favourites",
                     "Add to playlist", "Select items", "Details"};
-            new AlertDialog.Builder(this).setTitle(name).setItems(items, new DialogInterface.OnClickListener() {
+            ThemeUi.dialog(this).setTitle(name).setItems(items, new DialogInterface.OnClickListener() {
                 @Override
                 public void onClick(DialogInterface d, int which) {
                     if (which == 6) {
@@ -2187,7 +2194,7 @@ public class MainActivity extends Activity {
 
         if (m == 5) { // folder row
             String[] items = new String[]{"Play folder", "Play next", "Add to queue", "Add to playlist"};
-            new AlertDialog.Builder(this).setTitle(name).setItems(items, new DialogInterface.OnClickListener() {
+            ThemeUi.dialog(this).setTitle(name).setItems(items, new DialogInterface.OnClickListener() {
                 @Override
                 public void onClick(DialogInterface d, int which) {
                     if (which == 3) {
@@ -2201,7 +2208,7 @@ public class MainActivity extends Activity {
         }
 
         String[] items = new String[]{m == 0 ? "Play album" : "Play all songs", "Play next", "Add to queue", "Add to playlist", "Select items"};
-        new AlertDialog.Builder(this).setTitle(name).setItems(items, new DialogInterface.OnClickListener() {
+        ThemeUi.dialog(this).setTitle(name).setItems(items, new DialogInterface.OnClickListener() {
             @Override
             public void onClick(DialogInterface d, int which) {
                 if (which == 4 && m == 0) {
@@ -2348,7 +2355,7 @@ public class MainActivity extends Activity {
 
         String countdown = SleepTimer.statusText();
         String title = countdown == null ? "Sleep timer" : "Sleep timer (" + countdown + ")";
-        new AlertDialog.Builder(this)
+        ThemeUi.dialog(this)
                 .setTitle(title)
                 .setItems(items.toArray(new String[0]), new DialogInterface.OnClickListener() {
                     @Override
@@ -2385,6 +2392,7 @@ public class MainActivity extends Activity {
         final SeekBar sb = new SeekBar(this);
         sb.setMax(SleepTimer.MAX_CUSTOM - SleepTimer.MIN_CUSTOM);
         sb.setProgress(19);
+        ThemeUi.styleSeekBar(sb);
         sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
@@ -2400,7 +2408,7 @@ public class MainActivity extends Activity {
             }
         });
         box.addView(sb);
-        new AlertDialog.Builder(this)
+        ThemeUi.dialog(this)
                 .setTitle("Custom sleep timer")
                 .setView(box)
                 .setPositiveButton("Start", new DialogInterface.OnClickListener() {
@@ -2542,23 +2550,22 @@ public class MainActivity extends Activity {
             lyricsLoadedUri = null;
             curLyrics = Lyrics.Result.EMPTY;
             dismissQueueUndo(false);
-            // nothing playing: show placeholders instead of closing the player pages
+            // nothing playing: clean minimal empty state
             if (pArt != null) pArt.setImageDrawable(null);
             if (pStripArt != null) pStripArt.setImageDrawable(null);
             if (pTitle != null) {
-                pTitle.setText("[No song in queue]");
-                pArtist.setText("[unknown]");
-                pAlbum.setText("[unknown]");
-                pAlbum.setVisibility(View.VISIBLE);
+                pTitle.setText("Nothing playing");
+                pArtist.setText(tree == null ? "Open Settings to choose music" : "Pick a song to play");
+                pAlbum.setVisibility(View.GONE);
             }
             if (pStripTitle != null) {
-                pStripTitle.setText("[No song in queue]");
-                pStripSub.setText("[unknown]");
+                pStripTitle.setText("Nothing playing");
+                pStripSub.setText(tree == null ? "Open Settings to choose music" : "");
             }
             if (pPlayPauseBtn != null) pPlayPauseBtn.setType(IconView.PLAY);
             if (pSeek != null) pSeek.setValue(0f);
             updateTimeLabels(0, 0);
-            syncFavButtons(null);
+            syncActionStates(null);
         }
         if (queueOpen) {
             {
@@ -2774,7 +2781,7 @@ public class MainActivity extends Activity {
     // One search icon, always searching what is on screen: settings, the queue (also from Now Playing / Lyrics),
     // or the current library tab (songs / albums / artists / folders / playlists).
     void onSearchFab() {
-        if (historyOpen) return;
+        if (historyOpen || cloudOpen) return;
         if (settingsOpen) {
             setSettingsSearch(!settingsSearchVisible());
             return;
@@ -2997,7 +3004,7 @@ public class MainActivity extends Activity {
         if (pos < 0 || pos >= Player.queue.size()) return;
         final Player.Track t = Player.queue.get(pos);
         String[] items = new String[]{"Play next", "Add to queue", "Add to playlist", "Remove from queue"};
-        new AlertDialog.Builder(this).setTitle(t.title).setItems(items, new DialogInterface.OnClickListener() {
+        ThemeUi.dialog(this).setTitle(t.title).setItems(items, new DialogInterface.OnClickListener() {
             @Override
             public void onClick(DialogInterface d, int which) {
                 if (which == 0) {
@@ -3193,7 +3200,7 @@ public class MainActivity extends Activity {
         tLp.topMargin = dp(16);
         nowPane.addView(pTitle, tLp);
 
-        pArtist = tv(15, 0xFFBDBDBD, false);
+        pArtist = tv(15, mixColor(FG, DIM, 0.45f), false);
         pArtist.setGravity(Gravity.CENTER_HORIZONTAL);
         pArtist.setSingleLine(true);
         pArtist.setEllipsize(TextUtils.TruncateAt.END);
@@ -3201,7 +3208,7 @@ public class MainActivity extends Activity {
         aLp.topMargin = dp(3);
         nowPane.addView(pArtist, aLp);
 
-        pAlbum = tv(13, 0xFF8A8A8A, false);
+        pAlbum = tv(13, DIM, false);
         pAlbum.setGravity(Gravity.CENTER_HORIZONTAL);
         pAlbum.setSingleLine(true);
         pAlbum.setEllipsize(TextUtils.TruncateAt.END);
@@ -3268,7 +3275,7 @@ public class MainActivity extends Activity {
         qClearBtn.setPadding(dp(8), dp(6), dp(8), dp(6));
         qClearBtn.setOnClickListener(v -> {
             String[] opts = {"Clear upcoming", "Clear played history"};
-            new AlertDialog.Builder(MainActivity.this)
+            ThemeUi.dialog(MainActivity.this)
                     .setTitle("Clear queue")
                     .setItems(opts, (d, which) -> {
                         if (which == 0) {
@@ -4631,7 +4638,7 @@ public class MainActivity extends Activity {
                     return;
                 }
                 final int sortMode = (mode == 3 && isFavPl()) ? 2 : mode;
-                new AlertDialog.Builder(MainActivity.this).setTitle("Sort by")
+                ThemeUi.dialog(MainActivity.this).setTitle("Sort by")
                         .setSingleChoiceItems(SORT_NAMES[sortMode], sortIdx[sortMode], new DialogInterface.OnClickListener() {
                             @Override
                             public void onClick(DialogInterface d, int which) {
@@ -4746,7 +4753,7 @@ public class MainActivity extends Activity {
         empty.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                if (tree == null) askSource();
+                if (tree == null) openCloudDashboard();
                 else if (mode == 3 && !inPl()) showCreatePlaylistDialog(null);
             }
         });
@@ -4833,6 +4840,7 @@ public class MainActivity extends Activity {
         updateDockColors();
         frame.addView(buildHistory(), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         frame.addView(buildSettings(), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        frame.addView(buildCloudDashboard(), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         // search icon that stays on top of every screen (library, player, queue, settings)
         searchFab = new IconView(this, "Search", IconView.SEARCH);
@@ -4842,7 +4850,7 @@ public class MainActivity extends Activity {
         fabBg.setColor(CARD);
         fabBg.setStroke(dp(1), LINE);
         searchFab.setBackground(new android.graphics.drawable.RippleDrawable(
-                android.content.res.ColorStateList.valueOf(0x33FFFFFF), fabBg,
+                android.content.res.ColorStateList.valueOf(ThemeUi.withAlpha(ACC, 0x33)), fabBg,
                 new android.graphics.drawable.ShapeDrawable(new android.graphics.drawable.shapes.OvalShape())));
         searchFab.setOnClickListener(v -> onSearchFab());
         FrameLayout.LayoutParams fabLp = new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.BOTTOM | Gravity.END);
@@ -4857,7 +4865,7 @@ public class MainActivity extends Activity {
         Player.Track t = Player.cur();
         if (t == null) {
             // nothing playing: only the entries that don't need a song
-            new AlertDialog.Builder(this)
+            ThemeUi.dialog(this)
                     .setItems(new String[]{"Equalizer", "Settings"}, new DialogInterface.OnClickListener() {
                         @Override
                         public void onClick(DialogInterface d, int which) {
@@ -4869,7 +4877,7 @@ public class MainActivity extends Activity {
             return;
         }
         String[] items = new String[]{"Embed lyrics", "Song info", "Equalizer", "Settings"};
-        new AlertDialog.Builder(this)
+        ThemeUi.dialog(this)
                 .setTitle(t.title)
                 .setItems(items, new DialogInterface.OnClickListener() {
                     @Override
@@ -4887,7 +4895,7 @@ public class MainActivity extends Activity {
         final Player.Track track = Player.cur();
         if (track == null) return;
         String[] items = new String[]{"Find lyrics", "Paste lyrics"};
-        new AlertDialog.Builder(this)
+        ThemeUi.dialog(this)
                 .setTitle("Embed lyrics")
                 .setItems(items, new DialogInterface.OnClickListener() {
                     @Override
@@ -4910,6 +4918,7 @@ public class MainActivity extends Activity {
         input.setGravity(Gravity.TOP | Gravity.START);
         input.setVerticalScrollBarEnabled(true);
         input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        ThemeUi.styleEditText(input);
 
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
@@ -4917,7 +4926,7 @@ public class MainActivity extends Activity {
         wrap.addView(input, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        final AlertDialog dlg = new AlertDialog.Builder(this)
+        final AlertDialog dlg = ThemeUi.dialog(this)
                 .setTitle("Paste lyrics")
                 .setView(wrap)
                 .setNegativeButton("Cancel", null)
@@ -4951,7 +4960,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < LyricsFinder.PROVIDERS.length; i++) {
             rows[i] = LyricsFinder.PROVIDERS[i] + "  \u2014  " + LyricsFinder.PROVIDER_SUBS[i];
         }
-        new AlertDialog.Builder(this)
+        ThemeUi.dialog(this)
                 .setTitle("Find lyrics \u00B7 Pick provider")
                 .setItems(rows, new DialogInterface.OnClickListener() {
                     @Override
@@ -4969,6 +4978,7 @@ public class MainActivity extends Activity {
         box.setGravity(Gravity.CENTER_VERTICAL);
         box.setPadding(dp(22), dp(18), dp(22), dp(18));
         ProgressBar pb = new ProgressBar(this);
+        ThemeUi.styleProgressBar(pb);
         box.addView(pb, new LinearLayout.LayoutParams(dp(28), dp(28)));
         TextView msgTv = tv(14, FG, false);
         msgTv.setText("Searching " + provider + "\u2026\n" + track.title);
@@ -4977,7 +4987,7 @@ public class MainActivity extends Activity {
         box.addView(msgTv, mlp);
 
         final boolean[] cancelled = {false};
-        final AlertDialog progDlg = new AlertDialog.Builder(this)
+        final AlertDialog progDlg = ThemeUi.dialog(this)
                 .setTitle("Finding lyrics")
                 .setView(box)
                 .setNegativeButton("Cancel", (d, w) -> cancelled[0] = true)
@@ -4997,7 +5007,7 @@ public class MainActivity extends Activity {
                         } catch (Exception ignored) {
                         }
                         if (res.lyricsText == null || res.lyricsText.isEmpty()) {
-                            new AlertDialog.Builder(MainActivity.this)
+                            ThemeUi.dialog(MainActivity.this)
                                     .setTitle(provider)
                                     .setMessage(res.error != null ? res.error : "No lyrics found.")
                                     .setPositiveButton("Try another provider", (d, w) -> showFindLyricsProviders())
@@ -5030,7 +5040,7 @@ public class MainActivity extends Activity {
         sv.addView(preview);
         wrap.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(300)));
 
-        new AlertDialog.Builder(this)
+        ThemeUi.dialog(this)
                 .setTitle(track.title)
                 .setView(wrap)
                 .setPositiveButton("Embed", new DialogInterface.OnClickListener() {
@@ -5083,7 +5093,7 @@ public class MainActivity extends Activity {
                                     "Embedded " + res.kindLabel() + " from " + res.provider,
                                     Toast.LENGTH_SHORT).show();
                         } else if (wr.permissionError) {
-                            new AlertDialog.Builder(MainActivity.this)
+                            ThemeUi.dialog(MainActivity.this)
                                     .setTitle("Write permission needed")
                                     .setMessage("To embed lyrics inside audio files, re-select your music folder with write permission enabled.")
                                     .setPositiveButton("Choose folder", (d, w) -> pickFolder())
@@ -5339,11 +5349,12 @@ public class MainActivity extends Activity {
         ed.setHint("#4FC3F7");
         ed.setText(String.format(Locale.ROOT, "#%06X", ACC & 0x00FFFFFF));
         ed.setSelection(ed.getText().length());
+        ThemeUi.styleEditText(ed);
         int pad = dp(18);
         LinearLayout wrap = new LinearLayout(this);
-        wrap.setPadding(pad, dp(8), pad, 0);
+        wrap.setPadding(pad, dp(4), pad, dp(4));
         wrap.addView(ed, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        new AlertDialog.Builder(this)
+        ThemeUi.dialog(this)
                 .setTitle("Custom accent hex")
                 .setMessage("Enter a 6-digit hex color like #FF6B6B")
                 .setView(wrap)
@@ -5466,13 +5477,361 @@ public class MainActivity extends Activity {
 
     private void afterFullRestore(boolean wasCloud, String msg) {
         Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+        Player.reloadAfterRestore(this);
         if (CloudSource.cloudMode(this)) {
-            cloudConnected(-1, !wasCloud);      // library comes from the restored accounts
+            if (!wasCloud) db.delete("songs", null, null);
         } else if (wasCloud) {
-            db.execSQL("DELETE FROM songs");    // the restored setup is local: drop the cloud songs
+            db.delete("songs", null, null);
         }
-        prefs.edit().putBoolean("reopenSettings", true).apply();
+        prefs.edit().putBoolean("reopenSettings", true).commit();
         recreate();
+    }
+
+    // ------------------------------------------------------------------ Minimal Cloud & Source Dashboard
+
+    LinearLayout buildCloudDashboard() {
+        cloudView = new LinearLayout(this);
+        cloudView.setOrientation(LinearLayout.VERTICAL);
+        cloudView.setBackgroundColor(BG);
+        cloudView.setClickable(true);
+        cloudView.setVisibility(View.GONE);
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(dp(4), dp(6), dp(14), dp(6));
+        head.addView(ctl("Back", IconView.BACK, 1f, v -> closeCloudDashboard()),
+                new LinearLayout.LayoutParams(dp(44), dp(44)));
+        TextView cTitle = tv(18, FG, true);
+        cTitle.setText("Music & Cloud");
+        head.addView(cTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView syncBtn = tv(13, ACC, true);
+        syncBtn.setText("Sync");
+        syncBtn.setPadding(dp(12), dp(8), dp(8), dp(8));
+        syncBtn.setBackground(ThemeUi.rowRipple());
+        syncBtn.setOnClickListener(v -> {
+            if (tree == null) {
+                Toast.makeText(MainActivity.this, "Choose a local folder or connect a cloud account first", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            closeCloudDashboard();
+            closeSettings();
+            startScan();
+        });
+        head.addView(syncBtn);
+        cloudView.addView(head);
+
+        ScrollView sv = new ScrollView(this);
+        cloudContent = new LinearLayout(this);
+        cloudContent.setOrientation(LinearLayout.VERTICAL);
+        cloudContent.setPadding(dp(16), dp(4), dp(16), dp(28));
+        sv.addView(cloudContent);
+        cloudView.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        return cloudView;
+    }
+
+    String cloudOnState() {
+        StringBuilder sb = new StringBuilder();
+        for (CloudSource.Cfg g : CloudSource.activeAccounts(this)) sb.append(g.id).append(',');
+        return sb.toString();
+    }
+
+    void openCloudDashboard() {
+        cloudOpen = true;
+        cloudOnBefore = cloudOnState();
+        rebuildCloudRows();
+        cloudView.setVisibility(View.VISIBLE);
+        if (searchFab != null) searchFab.setVisibility(View.GONE);
+        updateBack();
+    }
+
+    void closeCloudDashboard() {
+        if (!cloudOpen) return;
+        cloudOpen = false;
+        cloudView.setVisibility(View.GONE);
+        if (searchFab != null) {
+            boolean showFab = settingsOpen || !(queueOpen && playerPage == PAGE_LYRICS && !lyShown);
+            searchFab.setVisibility(showFab && !historyOpen ? View.VISIBLE : View.GONE);
+        }
+        if (CloudSource.cloudMode(this) && !cloudOnBefore.equals(cloudOnState())) {
+            cloudConnected(-1, false);
+        } else if (settingsOpen) {
+            rebuildSettingsRows();
+        }
+        updateBack();
+    }
+
+    void rebuildCloudRows() {
+        if (cloudContent == null) return;
+        cloudContent.removeAllViews();
+        final boolean isCloud = CloudSource.cloudMode(this);
+        final ArrayList<CloudSource.Cfg> accts = CloudSource.accounts(this);
+        final java.util.Map<String, Integer> counts = CloudSource.accountSongCounts(this);
+        String savedTreeStr = prefs.getString("tree", null);
+        Uri savedLocal = null;
+        if (savedTreeStr != null) {
+            Uri cand = Uri.parse(savedTreeStr);
+            if (hasPerm(cand)) savedLocal = cand;
+        }
+        final Uri localUri = savedLocal;
+
+        cloudContent.addView(settingsHeader("MUSIC SOURCE"));
+
+        // Local storage card
+        LinearLayout localCard = settingsCard();
+        boolean localActive = !isCloud && localUri != null;
+        localCard.setBackground(ThemeUi.roundBg(this, localActive ? SEL : CARD, 12, localActive ? ACC : 0, localActive ? 1 : 0));
+        LinearLayout localRow = new LinearLayout(this);
+        localRow.setOrientation(LinearLayout.HORIZONTAL);
+        localRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout localCol = new LinearLayout(this);
+        localCol.setOrientation(LinearLayout.VERTICAL);
+        TextView lt = tv(15, FG, localActive);
+        lt.setText("On this phone");
+        localCol.addView(lt);
+        String localSub = localUri == null ? "Tap to choose a music folder on your device"
+                : readableTreePath(localUri) + (hasWritePerm(localUri) ? "" : " (read-only)");
+        TextView ls = tv(12, DIM, false);
+        ls.setText(localSub);
+        ls.setPadding(0, dp(2), 0, 0);
+        localCol.addView(ls);
+        localRow.addView(localCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        if (localUri != null) {
+            TextView chg = tv(12, ACC, true);
+            chg.setText(localActive ? "Active \u00b7 Change" : "Switch");
+            chg.setPadding(dp(10), dp(6), dp(4), dp(6));
+            localRow.addView(chg);
+        } else {
+            TextView pick = tv(12, ACC, true);
+            pick.setText("Choose");
+            pick.setPadding(dp(10), dp(6), dp(4), dp(6));
+            localRow.addView(pick);
+        }
+        localCard.addView(localRow);
+        localCard.setOnClickListener(v -> {
+            if (localUri != null && isCloud) {
+                CloudSource.setLocal(MainActivity.this);
+                tree = localUri;
+                fArtist = null;
+                fAlbum = null;
+                fAlbumName = null;
+                fFolder = null;
+                fPlaylistId = -1;
+                fPlaylistName = null;
+                navStack.clear();
+                pendPos = 0;
+                pendOff = 0;
+                refreshUi();
+                LibScanner.start(MainActivity.this, tree, db, true);
+                startTick();
+                rebuildCloudRows();
+                if (settingsOpen) rebuildSettingsRows();
+                Toast.makeText(MainActivity.this, "Switched to local folder", Toast.LENGTH_SHORT).show();
+            } else {
+                pickFolder();
+            }
+        });
+        cloudContent.addView(localCard);
+
+        // Cloud mode card
+        LinearLayout cloudCard = settingsCard();
+        cloudCard.setBackground(ThemeUi.roundBg(this, isCloud ? SEL : CARD, 12, isCloud ? ACC : 0, isCloud ? 1 : 0));
+        LinearLayout cloudRow = new LinearLayout(this);
+        cloudRow.setOrientation(LinearLayout.HORIZONTAL);
+        cloudRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout cloudCol = new LinearLayout(this);
+        cloudCol.setOrientation(LinearLayout.VERTICAL);
+        TextView ct = tv(15, FG, isCloud);
+        ct.setText("Cloud library");
+        cloudCol.addView(ct);
+        int activeN = CloudSource.activeAccounts(this).size();
+        TextView cs = tv(12, DIM, false);
+        cs.setText(accts.isEmpty() ? "Stream from B2, Tigris, Drive, Cloudflare & more"
+                : activeN + " of " + accts.size() + " account" + (accts.size() == 1 ? "" : "s") + " active");
+        cs.setPadding(0, dp(2), 0, 0);
+        cloudCol.addView(cs);
+        cloudRow.addView(cloudCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView cBadge = tv(12, ACC, true);
+        cBadge.setText(isCloud ? "Active" : (accts.isEmpty() ? "Setup" : "Switch"));
+        cBadge.setPadding(dp(10), dp(6), dp(4), dp(6));
+        cloudRow.addView(cBadge);
+        cloudCard.addView(cloudRow);
+        cloudCard.setOnClickListener(v -> {
+            if (accts.isEmpty()) {
+                CloudUi.chooseProvider(MainActivity.this);
+            } else if (!isCloud) {
+                CloudSource.activate(MainActivity.this);
+                cloudOnBefore = cloudOnState();
+                cloudConnected(-1, true);
+                rebuildCloudRows();
+            }
+        });
+        cloudContent.addView(cloudCard);
+
+        cloudContent.addView(settingsHeader("CLOUD ACCOUNTS (" + accts.size() + ")"));
+        if (accts.isEmpty()) {
+            LinearLayout emptyCard = settingsCard();
+            TextView et = tv(13, DIM, false);
+            et.setText("No cloud accounts added yet. Add the same provider multiple times with notes to organize folders or buckets.");
+            emptyCard.addView(et);
+            cloudContent.addView(emptyCard);
+        } else {
+            for (final CloudSource.Cfg g : accts) {
+                cloudContent.addView(cloudAccountCard(g, isCloud, counts.get(g.id), accts.size()));
+            }
+        }
+
+        LinearLayout addCard = settingsCard();
+        addCard.setBackground(ThemeUi.rectRipple(this, CARD, 12, ThemeUi.withAlpha(ACC, 0x88), 1));
+        addCard.setGravity(Gravity.CENTER);
+        TextView addTv = tv(14, ACC, true);
+        addTv.setText("+ Add cloud account");
+        addTv.setGravity(Gravity.CENTER);
+        addTv.setPadding(0, dp(4), 0, dp(4));
+        addCard.addView(addTv);
+        addCard.setOnClickListener(v -> CloudUi.chooseProvider(MainActivity.this));
+        cloudContent.addView(addCard);
+
+        if (CloudSource.lastError != null && !CloudSource.lastError.isEmpty()) {
+            LinearLayout errCard = settingsCard();
+            TextView et = tv(12, ThemeUi.errorColor(), false);
+            et.setText("Last cloud note: " + CloudSource.lastError);
+            errCard.addView(et);
+            cloudContent.addView(errCard);
+        }
+    }
+
+    LinearLayout cloudAccountCard(final CloudSource.Cfg g, final boolean isCloud, Integer songCount, final int totalAccts) {
+        LinearLayout card = settingsCard();
+        boolean highlight = isCloud && g.on;
+        card.setBackground(ThemeUi.roundBg(this, CARD, 12, highlight ? ThemeUi.withAlpha(ACC, 0x66) : LINE, 1));
+
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+
+        TextView titleTv = tv(15, FG, true);
+        titleTv.setText(g.displayTitle());
+        titleTv.setSingleLine(true);
+        titleTv.setEllipsize(TextUtils.TruncateAt.END);
+        col.addView(titleTv);
+
+        StringBuilder sub = new StringBuilder();
+        boolean hasNote = g.note != null && !g.note.trim().isEmpty();
+        sub.append(hasNote ? g.displaySub() : g.providerName());
+        if (songCount != null && songCount > 0) {
+            sub.append(" \u00b7 ").append(plural(songCount, "song", "songs"));
+        }
+        if (!g.on) {
+            sub.append(" \u00b7 Off");
+        }
+        final TextView subTv = tv(12, DIM, false);
+        subTv.setText(sub.toString());
+        subTv.setPadding(0, dp(2), 0, 0);
+        col.addView(subTv);
+        top.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+
+        final Switch sw = new Switch(this);
+        sw.setChecked(g.on);
+        ThemeUi.styleSwitch(sw);
+        sw.setOnCheckedChangeListener((btn, on) -> {
+            if (!CloudSource.setOn(MainActivity.this, g.id, on)) {
+                btn.setChecked(true);
+                Toast.makeText(MainActivity.this, "Keep at least one cloud account on", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            g.on = on;
+            rebuildCloudRows();
+        });
+        top.addView(sw);
+        card.addView(top);
+
+        View div = new View(this);
+        div.setBackgroundColor(LINE);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1);
+        dlp.setMargins(0, dp(10), 0, dp(6));
+        card.addView(div, dlp);
+
+        LinearLayout acts = new LinearLayout(this);
+        acts.setOrientation(LinearLayout.HORIZONTAL);
+        acts.setGravity(Gravity.CENTER_VERTICAL);
+
+        final TextView testBtn = tv(12, ACC, true);
+        testBtn.setText("Test");
+        testBtn.setPadding(dp(4), dp(6), dp(14), dp(4));
+        testBtn.setOnClickListener(v -> {
+            testBtn.setEnabled(false);
+            testBtn.setText("Testing\u2026");
+            ex.execute(() -> {
+                String err = null;
+                int count = 0;
+                try {
+                    count = CloudSource.test(MainActivity.this, g);
+                } catch (Throwable t) {
+                    err = CloudSource.msg(t);
+                }
+                final String e2 = err;
+                final int n2 = count;
+                runOnUiThread(() -> {
+                    testBtn.setEnabled(true);
+                    testBtn.setText("Test");
+                    if (e2 != null) {
+                        CloudUi.showError(MainActivity.this, e2);
+                    } else {
+                        Toast.makeText(MainActivity.this,
+                                g.displayTitle() + ": OK (" + plural(n2, "song", "songs") + ")",
+                                Toast.LENGTH_SHORT).show();
+                    }
+                });
+            });
+        });
+        acts.addView(testBtn);
+
+        TextView editBtn = tv(12, FG, true);
+        editBtn.setText("Edit & note");
+        editBtn.setPadding(dp(10), dp(6), dp(14), dp(4));
+        editBtn.setOnClickListener(v -> CloudUi.form(MainActivity.this, g.prov, g));
+        acts.addView(editBtn);
+
+        acts.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+
+        TextView rmBtn = tv(12, DIM, false);
+        rmBtn.setText("Remove");
+        rmBtn.setPadding(dp(10), dp(6), dp(4), dp(4));
+        rmBtn.setOnClickListener(v -> ThemeUi.dialog(MainActivity.this)
+                .setTitle("Remove cloud account?")
+                .setMessage("Remove \"" + g.displayTitle() + "\" from juni? Your files in the cloud are not touched.")
+                .setPositiveButton("Remove", (d, w) -> {
+                    CloudSource.remove(MainActivity.this, g.id);
+                    if (CloudSource.cloudMode(MainActivity.this)) {
+                        cloudConnected(-1, totalAccts <= 1);
+                    } else {
+                        if (CloudSource.accounts(MainActivity.this).isEmpty()) {
+                            String sTree = prefs.getString("tree", null);
+                            Uri loc = sTree != null ? Uri.parse(sTree) : null;
+                            if (loc != null && hasPerm(loc)) {
+                                tree = loc;
+                            } else {
+                                tree = null;
+                                db.delete("songs", "doc LIKE 'cloud:%'", null);
+                                refreshUi();
+                                reload();
+                                loadStats();
+                            }
+                        }
+                        rebuildCloudRows();
+                    }
+                    updatePlayerUi();
+                })
+                .setNegativeButton("Cancel", null)
+                .show());
+        acts.addView(rmBtn);
+
+        card.addView(acts);
+        return card;
     }
 
     LinearLayout buildHistory() {
@@ -5494,7 +5853,7 @@ public class MainActivity extends Activity {
         TextView clearHist = tv(12, DIM, true);
         clearHist.setText("Clear");
         clearHist.setPadding(dp(10), dp(8), dp(10), dp(8));
-        clearHist.setOnClickListener(v -> new AlertDialog.Builder(MainActivity.this)
+        clearHist.setOnClickListener(v -> ThemeUi.dialog(MainActivity.this)
                 .setTitle("Clear listening history?")
                 .setMessage("Reset recent plays, play counts & Replay summary on this device.")
                 .setPositiveButton("Clear", (d, w) -> {
@@ -5740,10 +6099,10 @@ public class MainActivity extends Activity {
 
         // ---- Library section ----
         settingsContent.addView(settingsHeader("LIBRARY"));
-        String folderSub = tree == null ? "Nothing chosen yet"
+        String folderSub = tree == null ? "Nothing chosen yet \u2014 tap to set up local or cloud"
                 : CloudSource.cloudMode(this) ? CloudSource.describe(this)
                 : readableTreePath(tree) + (hasWritePerm(tree) ? "" : "\nRead-only \u2014 tap to enable tag write");
-        settingsContent.addView(settingsActionRow("Music source", folderSub, v -> CloudUi.chooseSource(this, true)));
+        settingsContent.addView(settingsActionRow("Music source & Cloud", folderSub, v -> openCloudDashboard()));
         settingsContent.addView(settingsActionRow("Rescan library", "Scan for new audio files & .lrc lyrics", v -> {
             closeSettings();
             startScan();
@@ -5829,7 +6188,7 @@ public class MainActivity extends Activity {
             }
         }, v -> {
             if (lc.isSignedIn()) {
-                new AlertDialog.Builder(MainActivity.this)
+                ThemeUi.dialog(MainActivity.this)
                         .setTitle("Sign out of Last.fm?")
                         .setMessage("Signed in as " + lc.username)
                         .setPositiveButton("Sign out", (d, w) -> {
@@ -5848,7 +6207,7 @@ public class MainActivity extends Activity {
                 v -> {
                     String[] opts = {"Last.fm", "Libre.fm"};
                     int curIdx = LastFmScrobbler.LIBREFM_ENDPOINT.equals(lc.endpoint) ? 1 : 0;
-                    new AlertDialog.Builder(MainActivity.this)
+                    ThemeUi.dialog(MainActivity.this)
                             .setTitle("Scrobble service")
                             .setSingleChoiceItems(opts, curIdx, (d, which) -> {
                                 lc.endpoint = which == 1 ? LastFmScrobbler.LIBREFM_ENDPOINT : LastFmScrobbler.DEFAULT_ENDPOINT;
@@ -5984,6 +6343,7 @@ public class MainActivity extends Activity {
         card.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         final Switch sw = new Switch(this);
         sw.setChecked(checked);
+        ThemeUi.styleSwitch(sw);
         sw.setOnCheckedChangeListener((b, isChecked) -> onToggle.accept(isChecked));
         card.addView(sw);
         card.setOnClickListener(rowClick != null ? rowClick : v -> sw.setChecked(!sw.isChecked()));
@@ -6013,6 +6373,7 @@ public class MainActivity extends Activity {
         SeekBar sb = new SeekBar(this);
         sb.setMax(Math.max(1, max - min));
         sb.setProgress(Math.max(0, Math.min(max - min, current - min)));
+        ThemeUi.styleSeekBar(sb);
         sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
@@ -6040,17 +6401,15 @@ public class MainActivity extends Activity {
 
         final EditText userEt = new EditText(this);
         userEt.setHint("Last.fm username");
-        userEt.setTextColor(FG);
-        userEt.setHintTextColor(DIM);
         userEt.setSingleLine(true);
+        ThemeUi.styleEditText(userEt);
         box.addView(userEt);
 
         final EditText passEt = new EditText(this);
         passEt.setHint("Password");
-        passEt.setTextColor(FG);
-        passEt.setHintTextColor(DIM);
         passEt.setSingleLine(true);
         passEt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        ThemeUi.styleEditText(passEt);
         box.addView(passEt);
 
         final EditText keyEt = new EditText(this);
@@ -6059,22 +6418,20 @@ public class MainActivity extends Activity {
                 && BuildConfig.LASTFM_SECRET != null && !BuildConfig.LASTFM_SECRET.isEmpty();
         if (!builtWithCreds) {
             keyEt.setHint("LASTFM_API_KEY (optional if set in GitHub CI)");
-            keyEt.setTextColor(FG);
-            keyEt.setHintTextColor(DIM);
             keyEt.setSingleLine(true);
             keyEt.setText(lc.overrideKey);
+            ThemeUi.styleEditText(keyEt);
             box.addView(keyEt);
 
             secEt.setHint("LASTFM_SECRET");
-            secEt.setTextColor(FG);
-            secEt.setHintTextColor(DIM);
             secEt.setSingleLine(true);
             secEt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
             secEt.setText(lc.overrideSecret);
+            ThemeUi.styleEditText(secEt);
             box.addView(secEt);
         }
 
-        new AlertDialog.Builder(this)
+        ThemeUi.dialog(this)
                 .setTitle("Last.fm Sign In")
                 .setView(box)
                 .setPositiveButton("Sign in", new DialogInterface.OnClickListener() {
@@ -6226,7 +6583,7 @@ public class MainActivity extends Activity {
                 hd = new Holder();
                 hd.img = new ImageView(MainActivity.this);
                 hd.img.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                hd.img.setBackgroundColor(0xFF2A2A2A);
+                hd.img.setBackgroundColor(ARTBG);
                 row.addView(hd.img, new LinearLayout.LayoutParams(dp(52), dp(52)));
                 LinearLayout col = new LinearLayout(MainActivity.this);
                 col.setOrientation(LinearLayout.VERTICAL);
@@ -6400,7 +6757,7 @@ public class MainActivity extends Activity {
                 hd = new QHolder();
                 hd.img = new ImageView(MainActivity.this);
                 hd.img.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                hd.img.setBackgroundColor(0xFF2A2A2A);
+                hd.img.setBackgroundColor(ARTBG);
                 row.addView(hd.img, new LinearLayout.LayoutParams(dp(44), dp(44)));
                 LinearLayout col = new LinearLayout(MainActivity.this);
                 col.setOrientation(LinearLayout.VERTICAL);

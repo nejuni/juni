@@ -90,23 +90,43 @@ final class CloudSource {
 
     /** One cloud account. "user" and "key" are the key ID and secret (unused for Cloudflare). */
     static final class Cfg {
-        String id = "", prov = "b2", user = "", key = "", bucket = "", prefix = "", base = "", token = "";
+        String id = "", prov = "b2", note = "", user = "", key = "", bucket = "", prefix = "", base = "", token = "";
         boolean on = true;   // switched-off accounts stay saved but are left out of the library
 
+        String providerName() {
+            if ("cf".equals(prov)) return "Cloudflare R2";
+            if ("db".equals(prov)) return "Dropbox";
+            if ("gd".equals(prov)) return "Google Drive";
+            if ("pc".equals(prov)) return "pCloud";
+            if ("fb".equals(prov)) return "Filebase";
+            if ("bb".equals(prov)) return "DBByte";
+            if ("ip".equals(prov)) return "IPSwarm";
+            if ("ic".equals(prov)) return "Impossible Cloud";
+            if ("sb".equals(prov)) return "Supabase";
+            if ("tg".equals(prov)) return "Tigris";
+            if ("sj".equals(prov)) return "Storj";
+            return "Backblaze B2";
+        }
+
+        String location() {
+            if ("cf".equals(prov)) return base;
+            if (DriveSources.handles(prov)) return prefix.isEmpty() ? "top folder" : prefix;
+            return bucket + (prefix.isEmpty() ? "" : "/" + prefix);
+        }
+
+        String displayTitle() {
+            String n = note == null ? "" : note.trim();
+            return n.isEmpty() ? providerName() + " \u00b7 " + location() : n;
+        }
+
+        String displaySub() {
+            return providerName() + " \u00b7 " + location();
+        }
+
         String label() {
-            String folder = prefix.isEmpty() ? "" : "/" + prefix;
-            if ("cf".equals(prov)) return "Cloudflare \u00b7 " + base;
-            if (DriveSources.handles(prov)) {
-                String service = "db".equals(prov) ? "Dropbox" : "gd".equals(prov) ? "Google Drive" : "pCloud";
-                return service + " \u00b7 " + (prefix.isEmpty() ? "top folder" : prefix);
-            }
-            if ("fb".equals(prov)) return "Filebase \u00b7 " + bucket + (prefix.isEmpty() ? "" : "/" + prefix);
-            if ("bb".equals(prov)) return "DBByte \u00b7 " + bucket + (prefix.isEmpty() ? "" : "/" + prefix);
-            if ("ip".equals(prov)) return "IPSwarm \u00b7 " + bucket + (prefix.isEmpty() ? "" : "/" + prefix);
-            if ("ic".equals(prov)) return "Impossible Cloud \u00b7 " + bucket + (prefix.isEmpty() ? "" : "/" + prefix);
-            if ("sb".equals(prov)) return "Supabase \u00b7 " + bucket + (prefix.isEmpty() ? "" : "/" + prefix);
-            String name = "tg".equals(prov) ? "Tigris" : "sj".equals(prov) ? "Storj" : "Backblaze B2";
-            return name + " \u00b7 " + bucket + folder;
+            String n = note == null ? "" : note.trim();
+            if (!n.isEmpty()) return n + " (" + providerName() + ")";
+            return providerName() + " \u00b7 " + location();
         }
 
         String sessionKey() {
@@ -147,6 +167,7 @@ final class CloudSource {
                 Cfg g = new Cfg();
                 g.id = str(o, "id");
                 g.prov = str(o, "prov");
+                g.note = str(o, "note");
                 g.user = str(o, "user");
                 g.key = str(o, "key");
                 g.bucket = str(o, "bucket");
@@ -184,7 +205,7 @@ final class CloudSource {
         JSONArray a = new JSONArray();
         try {
             for (Cfg g : list) {
-                a.put(new JSONObject().put("id", g.id).put("prov", g.prov).put("user", g.user)
+                a.put(new JSONObject().put("id", g.id).put("prov", g.prov).put("note", g.note).put("user", g.user)
                         .put("key", g.key).put("bucket", g.bucket).put("prefix", g.prefix)
                         .put("base", g.base).put("token", g.token).put("on", g.on));
             }
@@ -204,7 +225,13 @@ final class CloudSource {
     /** Adds a new account, or replaces the one with the same id, and switches to cloud mode. */
     static synchronized void save(Context c, Cfg g) {
         ArrayList<Cfg> list = accounts(c);
-        if (g.id.isEmpty()) g.id = Long.toHexString(System.currentTimeMillis());
+        if (g.id.isEmpty()) {
+            String baseId = Long.toHexString(System.currentTimeMillis());
+            String cand = baseId;
+            int n = 1;
+            while (containsId(list, cand)) cand = baseId + "_" + (n++);
+            g.id = cand;
+        }
         boolean found = false;
         for (int i = 0; i < list.size(); i++) {
             if (list.get(i).id.equals(g.id)) {
@@ -217,6 +244,13 @@ final class CloudSource {
         activate(c);
     }
 
+    private static boolean containsId(ArrayList<Cfg> list, String id) {
+        for (Cfg g : list) {
+            if (id.equals(g.id)) return true;
+        }
+        return false;
+    }
+
     static synchronized void remove(Context c, String id) {
         ArrayList<Cfg> list = accounts(c);
         for (int i = list.size() - 1; i >= 0; i--) {
@@ -226,6 +260,28 @@ final class CloudSource {
         for (Cfg g : list) anyOn |= g.on;
         if (!anyOn && !list.isEmpty()) list.get(0).on = true;   // never leave every account off
         store(c, list);
+        if (list.isEmpty() && cloudMode(c)) {
+            setLocal(c);
+        }
+    }
+
+    static Map<String, Integer> accountSongCounts(Context c) {
+        HashMap<String, Integer> counts = new HashMap<>();
+        for (Map.Entry<String, String> e : routes(c).entrySet()) {
+            String p = e.getKey();
+            // Skip cover/thumb/lyrics asset routes; count audio paths only
+            if (p.startsWith("thumbs/") || p.startsWith("covers/") || p.startsWith("lyrics/")) continue;
+            if (p.startsWith("@")) {
+                int s = p.indexOf('/');
+                if (s > 0 && (p.startsWith("thumbs/", s + 1) || p.startsWith("covers/", s + 1) || p.startsWith("lyrics/", s + 1))) {
+                    continue;
+                }
+            }
+            String id = e.getValue();
+            Integer cur = counts.get(id);
+            counts.put(id, cur == null ? 1 : cur + 1);
+        }
+        return counts;
     }
 
     /** The accounts that are switched on; only these make up the library. */
@@ -686,9 +742,17 @@ final class CloudSource {
 
     // ------------------------------------------------------------------ connection test
 
+    private static void invalidateAccount(Cfg g) {
+        if (g == null) return;
+        synchronized (LOCK) {
+            sessions.remove(g.sessionKey());
+        }
+        DriveSources.invalidate(g);
+    }
+
     /** Logs in, downloads library.json and returns the number of songs. Does not save anything. */
     static int test(Context ctx, Cfg g) throws Exception {
-        resetSession();
+        invalidateAccount(g);
         if ("cf".equals(g.prov)) {
             String b = g.base.trim().toLowerCase();
             if (!b.startsWith("https://")) throw new Exception("The address must start with https://");

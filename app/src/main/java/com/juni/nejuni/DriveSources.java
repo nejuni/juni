@@ -59,6 +59,22 @@ final class DriveSources {
         }
     }
 
+    static void invalidate(CloudSource.Cfg g) {
+        if (g == null) return;
+        String akPrefix = g.prov + "\n" + g.user + "\n" + g.token;
+        access.remove(akPrefix);
+        String linkPrefix = g.id + "\n" + g.prov + "\n" + g.sessionKey() + "\n" + g.token + "\n";
+        for (String k : new java.util.ArrayList<>(links.keySet())) {
+            if (k.startsWith(linkPrefix)) links.remove(k);
+        }
+        synchronized (folders) {
+            String fPrefix = g.user + "\n" + g.token + "\n";
+            for (String k : new java.util.ArrayList<>(folders.keySet())) {
+                if (k.startsWith(fPrefix)) folders.remove(k);
+            }
+        }
+    }
+
     /** Headers the player must send with this link, or null. Only Google Drive needs them. */
     static Map<String, String> headers(String url) {
         String t = url == null ? null : bearer.get(url);
@@ -82,7 +98,7 @@ final class DriveSources {
 
     static String urlFor(CloudSource.Cfg g, String path) throws Exception {
         String full = g.prefix + path;
-        String key = g.prov + "\n" + g.sessionKey() + "\n" + g.token + "\n" + full;
+        String key = g.id + "\n" + g.prov + "\n" + g.sessionKey() + "\n" + g.token + "\n" + full;
         Cached c = links.get(key);
         if (c != null && c.fresh()) return c.value;
         if (Looper.myLooper() == Looper.getMainLooper()) throw new Exception("Cloud link is not ready yet");

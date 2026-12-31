@@ -130,6 +130,13 @@ final class SecureBackup {
 
     private static void applyTyped(SharedPreferences p, JSONObject o, String file) {
         SharedPreferences.Editor ed = p.edit();
+        if ("p".equals(file)) {
+            for (String existingKey : new java.util.ArrayList<>(p.getAll().keySet())) {
+                if (CloudSource.isCloudPref(existingKey)) ed.remove(existingKey);
+            }
+        } else {
+            ed.clear();
+        }
         for (Iterator<String> it = o.keys(); it.hasNext(); ) {
             String k = it.next();
             if (skip(file, k)) continue;

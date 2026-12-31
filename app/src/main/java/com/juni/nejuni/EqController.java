@@ -295,6 +295,7 @@ final class EqController {
         sw.setText("Equalizer  ");
         sw.setTextColor(MainActivity.FG);
         sw.setChecked(enabled);
+        ThemeUi.styleSwitch(sw);
         top.addView(sw);
         top.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1));
 
@@ -321,7 +322,7 @@ final class EqController {
 
         presetBtn.setOnClickListener(v -> {
             if (presetNames.length == 0) return;
-            new AlertDialog.Builder(ctx)
+            ThemeUi.dialog(ctx)
                     .setTitle("Preset")
                     .setItems(presetNames, (d2, which) -> {
                         selectedPreset = which;
@@ -359,6 +360,7 @@ final class EqController {
             sb.setMax(range);
             short curVal = customLevels != null && band < customLevels.length ? customLevels[band] : 0;
             sb.setProgress(Math.max(0, Math.min(range, curVal - minLevel)));
+            ThemeUi.styleSeekBar(sb);
             bandBars[band] = sb;
             row.addView(sb, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
@@ -418,6 +420,7 @@ final class EqController {
         SeekBar bassSb = new SeekBar(ctx);
         bassSb.setMax(1000);
         bassSb.setProgress(bassStrength);
+        ThemeUi.styleSeekBar(bassSb);
         bassRow.addView(bassSb, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         final TextView bassPct = new TextView(ctx);
         bassPct.setTextColor(MainActivity.FG);
@@ -452,7 +455,7 @@ final class EqController {
 
         ScrollView sv = new ScrollView(ctx);
         sv.addView(root);
-        new AlertDialog.Builder(ctx)
+        ThemeUi.dialog(ctx)
                 .setTitle("Equalizer")
                 .setView(sv)
                 .setNeutralButton("Reset", (d2, w) -> {

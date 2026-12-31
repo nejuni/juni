@@ -1,208 +1,71 @@
 package com.juni.nejuni;
 
 import android.app.AlertDialog;
-import android.content.Context;
 import android.content.DialogInterface;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
-import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.Switch;
 import android.widget.TextView;
-import android.widget.Toast;
 
-import java.util.ArrayList;
-
-/** Dialogs for choosing where the music lives: this phone, Backblaze B2, Tigris, Storj or Cloudflare. */
+/**
+ * Themed cloud provider picker and credential setup forms.
+ * Account management itself lives in MainActivity's minimal Cloud Dashboard.
+ */
 final class CloudUi {
     private CloudUi() {
     }
 
-    /** Local or cloud. Not cancelable on the very first launch so the user has to pick one. */
-    static void chooseSource(final MainActivity a, final boolean cancelable) {
-        String[] items = {"On this phone", "Cloud (Backblaze B2, Tigris, Storj or Cloudflare)"};
-        new AlertDialog.Builder(a)
-                .setTitle("Where is your music?")
-                .setItems(items, new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface d, int which) {
-                        if (which == 0) a.pickFolder();
-                        else if (CloudSource.accounts(a).isEmpty()) chooseProvider(a, cancelable);
-                        else accounts(a, cancelable);
-                    }
-                })
-                .setCancelable(cancelable)
-                .show();
-    }
-
-    /** The connected accounts; the ones switched on together make up the library. */
-    static void accounts(final MainActivity a, final boolean cancelable) {
-        final ArrayList<CloudSource.Cfg> list = CloudSource.accounts(a);
-        final boolean live = CloudSource.cloudMode(a);
-        final String before = onState(a);
-        AlertDialog.Builder b = new AlertDialog.Builder(a)
-                .setTitle("Cloud accounts")
-                .setNegativeButton("Close", null)
-                .setCancelable(cancelable);
-        Context c = b.getContext();   // dialog theme, so text and switches stay readable
-        LinearLayout box = new LinearLayout(c);
-        box.setOrientation(LinearLayout.VERTICAL);
-        ScrollView sv = new ScrollView(c);
-        sv.addView(box);
-        b.setView(sv);
-        if (!live) {
-            b.setPositiveButton("Use these", new DialogInterface.OnClickListener() {
-                @Override
-                public void onClick(DialogInterface d, int which) {
-                    CloudSource.activate(a);
-                    a.cloudConnected(-1, true);
-                }
-            });
-        }
-        final AlertDialog dlg = b.create();
-
-        for (final CloudSource.Cfg g : list) {
-            LinearLayout row = new LinearLayout(c);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(0, 0, a.dp(20), 0);
-            row.addView(accountRow(a, c, g.label(), new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    dlg.dismiss();
-                    account(a, g, list.size(), cancelable);
-                }
-            }), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-            Switch sw = new Switch(c);
-            sw.setChecked(g.on);
-            sw.setContentDescription("Use " + g.label());
-            sw.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-                @Override
-                public void onCheckedChanged(CompoundButton v, boolean on) {
-                    if (!CloudSource.setOn(a, g.id, on)) {
-                        v.setChecked(true);
-                        Toast.makeText(a, "Keep at least one account on", Toast.LENGTH_SHORT).show();
-                    }
-                }
-            });
-            row.addView(sw);
-            box.addView(row);
-        }
-        box.addView(accountRow(a, c, "+ Add account", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                dlg.dismiss();
-                chooseProvider(a, cancelable);
-            }
-        }));
-
-        // reload once when the dialog goes away, not on every flip of a switch
-        dlg.setOnDismissListener(new DialogInterface.OnDismissListener() {
-            @Override
-            public void onDismiss(DialogInterface d) {
-                if (live && CloudSource.cloudMode(a) && !before.equals(onState(a))) a.cloudConnected(-1, false);
-            }
-        });
-        dlg.show();
-    }
-
-    private static TextView accountRow(MainActivity a, Context c, String text, View.OnClickListener click) {
-        TextView t = new TextView(c);
-        t.setText(text);
-        t.setTextSize(16);
-        t.setMinHeight(a.dp(48));
-        t.setGravity(Gravity.CENTER_VERTICAL);
-        t.setPadding(a.dp(24), a.dp(8), a.dp(12), a.dp(8));
-        t.setOnClickListener(click);
-        return t;
-    }
-
-    private static String onState(MainActivity a) {
-        StringBuilder sb = new StringBuilder();
-        for (CloudSource.Cfg g : CloudSource.activeAccounts(a)) sb.append(g.id).append(',');
-        return sb.toString();
-    }
-
-    private static void account(final MainActivity a, final CloudSource.Cfg g, final int total,
-                                final boolean cancelable) {
-        AlertDialog.Builder b = new AlertDialog.Builder(a)
-                .setTitle(g.label())
-                .setPositiveButton("Edit", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface d, int which) {
-                        form(a, g.prov, g, cancelable);
-                    }
-                })
-                .setNegativeButton("Back", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface d, int which) {
-                        accounts(a, cancelable);
-                    }
-                });
-        if (total > 1) {
-            b.setNeutralButton("Remove", new DialogInterface.OnClickListener() {
-                @Override
-                public void onClick(DialogInterface d, int which) {
-                    boolean wipe = !CloudSource.cloudMode(a);
-                    CloudSource.remove(a, g.id);
-                    CloudSource.activate(a);
-                    a.cloudConnected(-1, wipe);
-                }
-            });
-        }
-        b.show();
-    }
-
-    static void chooseProvider(final MainActivity a, final boolean cancelable) {
+    static void chooseProvider(final MainActivity a) {
         final String[] items = {"Backblaze B2", "Tigris", "Storj", "Cloudflare (R2 on your own domain)",
                 "Dropbox", "Google Drive", "pCloud", "Supabase", "Impossible Cloud", "IPSwarm (Internetport)", "DBByte", "Filebase"};
         final String[] provs = {"b2", "tg", "sj", "cf", "db", "gd", "pc", "sb", "ic", "ip", "bb", "fb"};
         LinearLayout rows = new LinearLayout(a);
         rows.setOrientation(LinearLayout.VERTICAL);
+        rows.setPadding(0, a.dp(4), 0, a.dp(8));
         ScrollView scroll = new ScrollView(a);
         scroll.addView(rows);
-        final AlertDialog dlg = new AlertDialog.Builder(a)
-                .setTitle("Which cloud?")
+        final AlertDialog dlg = ThemeUi.dialog(a)
+                .setTitle("Add cloud account")
                 .setView(scroll)
-                .setNegativeButton("Back", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface d, int which) {
-                        if (CloudSource.accounts(a).isEmpty()) chooseSource(a, cancelable);
-                        else accounts(a, cancelable);
-                    }
-                })
-                .setCancelable(false)
+                .setNegativeButton("Cancel", null)
                 .create();
         for (int x = 0; x < items.length; x++) {
             final int which = x;
             LinearLayout row = new LinearLayout(a);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setBackground(ThemeUi.rowRipple());
             TextView name = new TextView(a);
             name.setText(items[x]);
-            name.setTextSize(16);
+            name.setTextSize(15);
+            name.setTextColor(MainActivity.FG);
             name.setPadding(a.dp(24), a.dp(13), a.dp(8), a.dp(13));
             name.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     dlg.dismiss();
-                    form(a, provs[which], null, cancelable);
+                    form(a, provs[which], null);
                 }
             });
             TextView info = new TextView(a);
             info.setText("\u24d8");
             info.setContentDescription("Help for " + items[x]);
-            info.setTextSize(22);
-            info.setPadding(a.dp(16), a.dp(8), a.dp(24), a.dp(8));
+            info.setTextSize(20);
+            info.setTextColor(MainActivity.ACC);
+            info.setPadding(a.dp(16), a.dp(8), a.dp(22), a.dp(8));
+            info.setBackground(ThemeUi.circleRipple());
             info.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     CloudHelp.show(a, items[which], provs[which]);
                 }
             });
-            row.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
+            row.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             row.addView(info);
             rows.addView(row);
         }
@@ -214,6 +77,7 @@ final class CloudUi {
         TextView t = new TextView(a);
         t.setText(label);
         t.setTextSize(12);
+        t.setTextColor(MainActivity.DIM);
         t.setPadding(0, a.dp(10), 0, 0);
         box.addView(t, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -225,22 +89,28 @@ final class CloudUi {
         if (secret) type |= InputType.TYPE_TEXT_VARIATION_PASSWORD;
         else if (url) type |= InputType.TYPE_TEXT_VARIATION_URI;
         e.setInputType(type);
+        ThemeUi.styleEditText(e);
         box.addView(e, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
         return e;
     }
 
     /** @param edit the account being changed, or null to add a new one */
-    private static void form(final MainActivity a, final String prov, final CloudSource.Cfg edit,
-                             final boolean cancelable) {
+    static void form(final MainActivity a, final String prov, final CloudSource.Cfg edit) {
         final boolean b2 = "b2".equals(prov);
         final boolean tg = "tg".equals(prov);
         final boolean sj = "sj".equals(prov);
         final boolean cf = "cf".equals(prov);
         final CloudSource.Cfg old = edit != null ? edit : new CloudSource.Cfg();
+        old.prov = prov;
+
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(a.dp(22), a.dp(4), a.dp(22), a.dp(4));
+        box.setPadding(a.dp(22), a.dp(4), a.dp(22), a.dp(8));
+
+        final EditText fNote = field(a, box, "Note (optional)",
+                "e.g. Hindi 90s, FLAC albums, Bucket 2", old.note, false, false);
+
         final boolean drive = DriveSources.handles(prov);
         final boolean pc = "pc".equals(prov);
         final boolean db = "db".equals(prov);
@@ -281,21 +151,29 @@ final class CloudUi {
         ScrollView sv = new ScrollView(a);
         sv.addView(box);
 
-        final AlertDialog dlg = new AlertDialog.Builder(a)
-                .setTitle(b2 ? "Backblaze B2" : tg ? "Tigris" : "fb".equals(prov) ? "Filebase" : "bb".equals(prov) ? "DBByte" : "ip".equals(prov) ? "IPSwarm" : ic ? "Impossible Cloud" : sb ? "Supabase" : sj ? "Storj" : db ? "Dropbox" : pc ? "pCloud"
-                        : drive ? "Google Drive" : "Cloudflare")
+        String title = (edit != null ? "Edit " : "") + old.providerName();
+        final AlertDialog dlg = ThemeUi.dialog(a)
+                .setTitle(title)
                 .setView(sv)
-                .setPositiveButton("Connect", null)
-                .setNegativeButton("Back", new DialogInterface.OnClickListener() {
+                .setPositiveButton(edit != null ? "Save" : "Connect", null)
+                .setNeutralButton("Help", null)
+                .setNegativeButton(edit != null ? "Cancel" : "Back", new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int which) {
-                        if (edit != null) accounts(a, cancelable);
-                        else chooseProvider(a, cancelable);
+                        if (edit == null) chooseProvider(a);
                     }
                 })
-                .setCancelable(false)
+                .setCancelable(true)
                 .create();
         dlg.show();
+
+        dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                CloudHelp.show(a, old.providerName(), prov);
+            }
+        });
+
         // set after show() so a failed login keeps the dialog open
         dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
             @Override
@@ -304,6 +182,7 @@ final class CloudUi {
                 g.id = old.id;
                 g.on = old.on;            // editing does not switch an account back on
                 g.prov = prov;
+                g.note = fNote.getText().toString().trim();
                 if (drive) {
                     g.token = DriveSources.tokenFrom(f3.getText().toString(), pc ? "access_token" : "refresh_token");
                     g.prefix = CloudSource.normPrefix(f4.getText().toString());
@@ -375,7 +254,7 @@ final class CloudUi {
                             public void run() {
                                 if (e2 != null) {
                                     btn.setEnabled(true);
-                                    btn.setText("Connect");
+                                    btn.setText(edit != null ? "Save" : "Connect");
                                     showError(a, e2);
                                     return;
                                 }
@@ -391,8 +270,8 @@ final class CloudUi {
         });
     }
 
-    private static void showError(MainActivity a, String message) {
-        new AlertDialog.Builder(a)
+    static void showError(MainActivity a, String message) {
+        ThemeUi.dialog(a)
                 .setTitle("Could not connect")
                 .setMessage(message)
                 .setPositiveButton("OK", null)

@@ -132,7 +132,7 @@ final class BackupManager {
             SharedPreferences sp = ctx.getSharedPreferences("p", Context.MODE_PRIVATE);
             String curTree = sp.getString("tree", null);
             applyJsonToPrefs(sp, po, true);
-            if (curTree != null) sp.edit().putString("tree", curTree).apply();
+            if (curTree != null) sp.edit().putString("tree", curTree).commit();
         }
         JSONObject eqo = root.optJSONObject("eqPrefs");
         if (eqo != null) {
@@ -148,7 +148,7 @@ final class BackupManager {
                     .putInt("pos", qo.optInt("pos", 0))
                     .putBoolean("shuffle", qo.optBoolean("shuffle", false))
                     .putInt("repeat", qo.optInt("repeat", 0))
-                    .apply();
+                    .commit();
         }
 
         // Restore favourites
@@ -224,6 +224,6 @@ final class BackupManager {
             else if (v instanceof Float) ed.putFloat(k, (Float) v);
             else if (v instanceof String) ed.putString(k, (String) v);
         }
-        ed.apply();
+        ed.commit();
     }
 }

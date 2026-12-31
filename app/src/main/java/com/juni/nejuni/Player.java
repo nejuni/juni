@@ -586,6 +586,31 @@ final class Player {
         prefs(c).edit().remove("q").remove("idx").remove("pos").apply();
     }
 
+    /** Reloads the saved queue from disk after a backup restore while the process is already running. */
+    static void reloadAfterRestore(final Context c) {
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(new Runnable() {
+                @Override
+                public void run() {
+                    reloadAfterRestore(c);
+                }
+            });
+            return;
+        }
+        bindContext(c);
+        PlayerService s = PlayerService.inst;
+        if (s != null) s.shutdown();
+        active = false;
+        paused = true;
+        restoredPending = false;
+        restoredPosMs = 0;
+        queue.clear();
+        canonical.clear();
+        index = 0;
+        restoreAttempted = false;
+        restoreIfNeeded(c);
+    }
+
     static void restoreIfNeeded(Context c) {
         bindContext(c);
         if (restoreAttempted) return;
