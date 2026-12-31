@@ -16,7 +16,9 @@ import android.graphics.drawable.ShapeDrawable;
 import android.graphics.drawable.shapes.OvalShape;
 import android.graphics.drawable.shapes.RoundRectShape;
 import android.os.Build;
+import android.text.InputType;
 import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -24,6 +26,7 @@ import android.view.WindowInsetsController;
 import android.widget.Button;
 import android.widget.CheckedTextView;
 import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ProgressBar;
 import android.widget.SeekBar;
@@ -168,6 +171,36 @@ final class ThemeUi {
         t.setTextColor(color);
         if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
         return t;
+    }
+
+    /** Wraps a password/token EditText with a minimal show/hide eye toggle, preserving cursor position. */
+    static LinearLayout secretRow(Context c, final EditText e, final int baseType) {
+        e.setInputType(baseType | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        e.setTypeface(Typeface.DEFAULT);
+        styleEditText(e);
+        LinearLayout row = new LinearLayout(c);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(e, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        final IconView eye = new IconView(c, "Show or hide value", IconView.EYE).setScale(0.85f);
+        eye.setColor(MainActivity.DIM);
+        final boolean[] shown = {false};
+        eye.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                shown[0] = !shown[0];
+                int sel = e.getSelectionEnd();
+                e.setInputType(baseType | (shown[0]
+                        ? InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                        : InputType.TYPE_TEXT_VARIATION_PASSWORD));
+                e.setTypeface(Typeface.DEFAULT);
+                if (sel >= 0 && sel <= e.length()) e.setSelection(sel);
+                eye.setType(shown[0] ? IconView.EYE_OFF : IconView.EYE);
+                eye.setColor(shown[0] ? MainActivity.ACC : MainActivity.DIM);
+            }
+        });
+        row.addView(eye, new LinearLayout.LayoutParams(dp(c, 36), dp(c, 36)));
+        return row;
     }
 
     // ------------------------------------------------------------------ stock-sized themed AlertDialog

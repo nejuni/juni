@@ -85,13 +85,16 @@ final class CloudUi {
         e.setHint(hint);
         e.setSingleLine(true);
         e.setText(value);
-        int type = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
-        if (secret) type |= InputType.TYPE_TEXT_VARIATION_PASSWORD;
-        else if (url) type |= InputType.TYPE_TEXT_VARIATION_URI;
-        e.setInputType(type);
-        ThemeUi.styleEditText(e);
-        box.addView(e, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
+        int baseType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
+        if (secret) {
+            box.addView(ThemeUi.secretRow(a, e, baseType), new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        } else {
+            e.setInputType(url ? (baseType | InputType.TYPE_TEXT_VARIATION_URI) : baseType);
+            ThemeUi.styleEditText(e);
+            box.addView(e, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
         return e;
     }
 

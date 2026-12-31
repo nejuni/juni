@@ -6723,9 +6723,8 @@ public class MainActivity extends Activity {
         final EditText passEt = new EditText(this);
         passEt.setHint("Password");
         passEt.setSingleLine(true);
-        passEt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        ThemeUi.styleEditText(passEt);
-        box.addView(passEt);
+        box.addView(ThemeUi.secretRow(this, passEt, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS),
+                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         final EditText keyEt = new EditText(this);
         final EditText secEt = new EditText(this);
@@ -6740,10 +6739,9 @@ public class MainActivity extends Activity {
 
             secEt.setHint("LASTFM_SECRET");
             secEt.setSingleLine(true);
-            secEt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
             secEt.setText(lc.overrideSecret);
-            ThemeUi.styleEditText(secEt);
-            box.addView(secEt);
+            box.addView(ThemeUi.secretRow(this, secEt, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS),
+                    new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
 
         ThemeUi.dialog(this)
