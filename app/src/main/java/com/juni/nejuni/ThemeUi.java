@@ -71,12 +71,16 @@ final class ThemeUi {
             w.setNavigationBarDividerColor(MainActivity.LINE);
         }
         boolean lightBg = isLight(MainActivity.BG);
+        if (w.peekDecorView() == null) return;
         if (Build.VERSION.SDK_INT >= 30) {
-            WindowInsetsController wc = w.getInsetsController();
-            if (wc != null) {
-                int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-                wc.setSystemBarsAppearance(lightBg ? mask : 0, mask);
+            try {
+                WindowInsetsController wc = w.getInsetsController();
+                if (wc != null) {
+                    int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                            | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                    wc.setSystemBarsAppearance(lightBg ? mask : 0, mask);
+                }
+            } catch (Throwable ignored) {
             }
         } else {
             @SuppressWarnings("deprecation")

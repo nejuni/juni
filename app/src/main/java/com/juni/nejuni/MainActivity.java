@@ -332,7 +332,6 @@ public class MainActivity extends Activity {
         amoledBg = prefs.getBoolean("amoledBg", false);
         customAccent = prefs.getInt("customAccent", 0);
         applyTheme(prefs.getInt("theme", 0));
-        ThemeUi.applyWindow(this);
         SleepTimer.fadeOutEnabled = prefs.getBoolean("sleepFade", true);
         showTotalDuration = prefs.getBoolean("showTotalDur", false);
         lyricsBlurEnabled = prefs.getBoolean("lyricsBlur", true);
@@ -347,6 +346,7 @@ public class MainActivity extends Activity {
             if (hasPerm(u)) tree = u;
         }
         buildUi();
+        ThemeUi.applyWindow(this);
         if (prefs.getBoolean("reopenSettings", false)) {
             prefs.edit().putBoolean("reopenSettings", false).apply();
             h.post(new Runnable() {
