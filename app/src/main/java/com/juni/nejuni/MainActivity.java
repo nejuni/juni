@@ -237,8 +237,14 @@ public class MainActivity extends Activity {
     Player.Track undoTrack;
     int undoPos = -1;
     LinearLayout queueView, settingsView, historyView, cloudView, plActionRow, selectBarHost, nowPane, qPane, lyricsPane, qUndoBar;
-    LinearLayout settingsContent, historySummaryBox, cloudContent;
-    String cloudOnBefore = "";
+    LinearLayout settingsContent, historySummaryBox, cloudContent, cloudResults;
+    ScrollView cloudScroll, cloudResultsScroll;
+    View cloudSearchBar, cloudCardHighlighted;
+    EditText cloudSearch;
+    TextView cloudTitle, cloudHeaderAct;
+    CloudSource.Cfg cloudFirstHit;
+    String cloudOnBefore = "", cloudProv = null;
+    boolean cloudCountsLoading = false;
     android.widget.ListView historyList;
     int historyTab = 0; // 0 = Recent, 1 = Most played
     final ArrayList<ListeningStats.Entry> historyEntries = new ArrayList<>();
@@ -506,7 +512,15 @@ public class MainActivity extends Activity {
 
     boolean goBack() {
         if (cloudOpen) {
-            closeCloudDashboard();
+            if (cloudSearchVisible()) {
+                setCloudSearch(false);
+            } else if (cloudProv != null) {
+                cloudProv = null;
+                rebuildCloudRows();
+                if (cloudScroll != null) cloudScroll.scrollTo(0, 0);
+            } else {
+                closeCloudDashboard();
+            }
             return true;
         }
         if (settingsOpen) {
@@ -2781,7 +2795,11 @@ public class MainActivity extends Activity {
     // One search icon, always searching what is on screen: settings, the queue (also from Now Playing / Lyrics),
     // or the current library tab (songs / albums / artists / folders / playlists).
     void onSearchFab() {
-        if (historyOpen || cloudOpen) return;
+        if (historyOpen) return;
+        if (cloudOpen) {
+            setCloudSearch(!cloudSearchVisible());
+            return;
+        }
         if (settingsOpen) {
             setSettingsSearch(!settingsSearchVisible());
             return;
@@ -5500,16 +5518,19 @@ public class MainActivity extends Activity {
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setPadding(dp(4), dp(6), dp(14), dp(6));
-        head.addView(ctl("Back", IconView.BACK, 1f, v -> closeCloudDashboard()),
+        head.addView(ctl("Back", IconView.BACK, 1f, v -> goBack()),
                 new LinearLayout.LayoutParams(dp(44), dp(44)));
-        TextView cTitle = tv(18, FG, true);
-        cTitle.setText("Music & Cloud");
-        head.addView(cTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        TextView syncBtn = tv(13, ACC, true);
-        syncBtn.setText("Sync");
-        syncBtn.setPadding(dp(12), dp(8), dp(8), dp(8));
-        syncBtn.setBackground(ThemeUi.rowRipple());
-        syncBtn.setOnClickListener(v -> {
+        cloudTitle = tv(18, FG, true);
+        cloudTitle.setText("Music & Cloud");
+        head.addView(cloudTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        cloudHeaderAct = tv(13, ACC, true);
+        cloudHeaderAct.setText("Sync");
+        cloudHeaderAct.setPadding(dp(12), dp(8), dp(8), dp(8));
+        cloudHeaderAct.setOnClickListener(v -> {
+            if (cloudProv != null) {
+                CloudUi.form(MainActivity.this, cloudProv, null);
+                return;
+            }
             if (tree == null) {
                 Toast.makeText(MainActivity.this, "Choose a local folder or connect a cloud account first", Toast.LENGTH_SHORT).show();
                 return;
@@ -5518,16 +5539,172 @@ public class MainActivity extends Activity {
             closeSettings();
             startScan();
         });
-        head.addView(syncBtn);
+        head.addView(cloudHeaderAct);
         cloudView.addView(head);
 
         ScrollView sv = new ScrollView(this);
+        cloudScroll = sv;
         cloudContent = new LinearLayout(this);
         cloudContent.setOrientation(LinearLayout.VERTICAL);
-        cloudContent.setPadding(dp(16), dp(4), dp(16), dp(28));
+        cloudContent.setPadding(dp(16), dp(4), dp(16), dp(80));
         sv.addView(cloudContent);
-        cloudView.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        FrameLayout cFrame = new FrameLayout(this);
+        cFrame.addView(sv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        cloudResults = new LinearLayout(this);
+        cloudResultsScroll = buildResultsPopup(cloudResults);
+        FrameLayout.LayoutParams crLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+        crLp.setMargins(dp(8), 0, dp(8), dp(4));
+        cFrame.addView(cloudResultsScroll, crLp);
+        cloudView.addView(cFrame, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+
+        // search pill at the bottom; appears when the search icon is tapped
+        LinearLayout cBar = new LinearLayout(this);
+        cBar.setOrientation(LinearLayout.HORIZONTAL);
+        cBar.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable cbg = new GradientDrawable();
+        cbg.setColor(CARD);
+        cbg.setCornerRadius(dp(24));
+        cBar.setBackground(cbg);
+        cBar.setVisibility(View.GONE);
+        cloudSearchBar = cBar;
+        cloudSearch = new EditText(this);
+        cloudSearch.setHint("Search notes, providers, buckets");
+        cloudSearch.setHintTextColor(DIM);
+        cloudSearch.setTextColor(FG);
+        cloudSearch.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        cloudSearch.setSingleLine(true);
+        cloudSearch.setBackground(null);
+        cloudSearch.setPadding(dp(18), dp(12), dp(8), dp(12));
+        cloudSearch.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        final TextView cClear = tv(18, DIM, false);
+        cClear.setText("\u2715");
+        cClear.setGravity(Gravity.CENTER);
+        cClear.setVisibility(View.GONE);
+        cClear.setOnClickListener(v -> cloudSearch.setText(""));
+        cloudSearch.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence x, int a, int b, int c) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence x, int a, int b, int c) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable e) {
+                cClear.setVisibility(e.length() == 0 ? View.GONE : View.VISIBLE);
+                refreshCloudResults();
+            }
+        });
+        cloudSearch.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override
+            public boolean onEditorAction(TextView v, int actionId, KeyEvent e) {
+                if (cloudFirstHit != null && cloudSearch.length() > 0) jumpToCloudAccount(cloudFirstHit);
+                else hideImeFrom(v);
+                return true;
+            }
+        });
+        cBar.addView(cloudSearch, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        cBar.addView(cClear, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        LinearLayout.LayoutParams cbLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cbLp.setMargins(dp(12), dp(6), dp(64), dp(6));
+        cloudView.addView(cBar, cbLp);
         return cloudView;
+    }
+
+    boolean cloudSearchVisible() {
+        return cloudSearchBar != null && cloudSearchBar.getVisibility() == View.VISIBLE;
+    }
+
+    void setCloudSearch(boolean show) {
+        if (cloudSearchBar == null || cloudSearch == null) return;
+        if (show) {
+            cloudSearch.setHint(cloudProv == null ? "Search notes, providers, buckets"
+                    : "Search " + CloudSource.providerName(cloudProv) + " notes");
+            cloudSearchBar.setVisibility(View.VISIBLE);
+            showImeFor(cloudSearch);
+        } else {
+            if (cloudSearch.length() > 0) cloudSearch.setText("");
+            hideImeFrom(cloudSearch);
+            cloudSearchBar.setVisibility(View.GONE);
+            if (cloudResultsScroll != null) cloudResultsScroll.setVisibility(View.GONE);
+        }
+    }
+
+    void refreshCloudResults() {
+        if (cloudResultsScroll == null) return;
+        String term = cloudSearch == null ? "" : cloudSearch.getText().toString().trim();
+        cloudFirstHit = null;
+        if (!cloudSearchVisible() || term.isEmpty()) {
+            cloudResults.removeAllViews();
+            cloudResultsScroll.setVisibility(View.GONE);
+            return;
+        }
+        String[] words = term.toLowerCase(Locale.ROOT).split("\\s+");
+        cloudResults.removeAllViews();
+        ArrayList<CloudSource.Cfg> accts = CloudSource.accounts(this);
+        int n = 0;
+        for (final CloudSource.Cfg g : accts) {
+            if (cloudProv != null && !cloudProv.equals(g.prov)) continue;
+            String hay = ((g.note == null ? "" : g.note) + " " + g.providerName() + " "
+                    + g.location() + " " + g.bucket + " " + g.prefix + " " + g.base).toLowerCase(Locale.ROOT);
+            boolean ok = true;
+            for (String w : words) if (!w.isEmpty() && !hay.contains(w)) ok = false;
+            if (!ok) continue;
+            if (cloudFirstHit == null) cloudFirstHit = g;
+            if (n > 0) cloudResults.addView(resultDivider());
+            n++;
+            String title = (g.note != null && !g.note.trim().isEmpty()) ? g.note.trim() : g.location();
+            String sub = g.location() + (g.on ? "" : " \u00b7 Off");
+            String right = cloudProv == null ? g.providerName() : (g.on ? "Active" : "Off");
+            cloudResults.addView(resultRow(false, null, title, sub, right, term, v -> jumpToCloudAccount(g)));
+        }
+        if (n == 0) {
+            TextView none = tv(14, DIM, false);
+            none.setText("No matches");
+            none.setPadding(dp(18), dp(16), dp(18), dp(16));
+            cloudResults.addView(none);
+        }
+        cloudResultsScroll.setVisibility(View.VISIBLE);
+        cloudResultsScroll.scrollTo(0, 0);
+    }
+
+    void jumpToCloudAccount(final CloudSource.Cfg hit) {
+        hideImeFrom(cloudSearch);
+        if (cloudResultsScroll != null) cloudResultsScroll.setVisibility(View.GONE);
+        if (hit == null) return;
+        if (!hit.prov.equals(cloudProv)) {
+            cloudProv = hit.prov;
+            rebuildCloudRows();
+        }
+        if (cloudContent == null || cloudScroll == null) return;
+        View target = null;
+        for (int i = 0; i < cloudContent.getChildCount(); i++) {
+            View child = cloudContent.getChildAt(i);
+            Object tag = child.getTag();
+            if (tag instanceof String && hit.id.equals(tag)) {
+                target = child;
+                break;
+            }
+        }
+        if (target == null) return;
+        final View card = target;
+        if (cloudCardHighlighted != null && cloudCardHighlighted != card) {
+            setCardColor(cloudCardHighlighted, CARD);
+        }
+        cloudCardHighlighted = card;
+        setCardColor(card, (ACC & 0x00FFFFFF) | 0x40000000);
+        final Runnable scroll = () -> cloudScroll.smoothScrollTo(0, Math.max(0, card.getTop() - dp(40)));
+        cloudScroll.post(scroll);
+        cloudScroll.postDelayed(scroll, 260);
+        cloudScroll.postDelayed(() -> {
+            if (cloudCardHighlighted == card) {
+                boolean activeHighlight = CloudSource.cloudMode(MainActivity.this) && hit.on;
+                card.setBackground(ThemeUi.roundBg(MainActivity.this, CARD, 12,
+                        activeHighlight ? ThemeUi.withAlpha(ACC, 0x66) : LINE, 1));
+                cloudCardHighlighted = null;
+            }
+        }, 4000);
     }
 
     String cloudOnState() {
@@ -5538,16 +5715,20 @@ public class MainActivity extends Activity {
 
     void openCloudDashboard() {
         cloudOpen = true;
+        cloudProv = null;
         cloudOnBefore = cloudOnState();
+        setCloudSearch(false);
         rebuildCloudRows();
         cloudView.setVisibility(View.VISIBLE);
-        if (searchFab != null) searchFab.setVisibility(View.GONE);
+        if (searchFab != null) searchFab.setVisibility(View.VISIBLE);
         updateBack();
     }
 
     void closeCloudDashboard() {
         if (!cloudOpen) return;
+        setCloudSearch(false);
         cloudOpen = false;
+        cloudProv = null;
         cloudView.setVisibility(View.GONE);
         if (searchFab != null) {
             boolean showFab = settingsOpen || !(queueOpen && playerPage == PAGE_LYRICS && !lyShown);
@@ -5561,12 +5742,72 @@ public class MainActivity extends Activity {
         updateBack();
     }
 
+    void ensureCloudCountsAsync() {
+        if (cloudCountsLoading || CloudSource.accountSongCountsIfReady() != null) return;
+        cloudCountsLoading = true;
+        ex.execute(() -> {
+            CloudSource.accountSongCounts(MainActivity.this);
+            runOnUiThread(() -> {
+                cloudCountsLoading = false;
+                if (cloudOpen && !isDestroyed()) rebuildCloudRows();
+            });
+        });
+    }
+
     void rebuildCloudRows() {
         if (cloudContent == null) return;
         cloudContent.removeAllViews();
+        cloudCardHighlighted = null;
         final boolean isCloud = CloudSource.cloudMode(this);
         final ArrayList<CloudSource.Cfg> accts = CloudSource.accounts(this);
-        final java.util.Map<String, Integer> counts = CloudSource.accountSongCounts(this);
+        java.util.Map<String, Integer> counts = CloudSource.accountSongCountsIfReady();
+        if (counts == null) {
+            counts = java.util.Collections.emptyMap();
+            ensureCloudCountsAsync();
+        }
+
+        if (cloudTitle != null && cloudHeaderAct != null) {
+            cloudTitle.setText(cloudProv == null ? "Music & Cloud" : CloudSource.providerName(cloudProv));
+            cloudHeaderAct.setText(cloudProv == null ? "Sync" : "+ Add");
+        }
+
+        if (cloudProv != null) {
+            final ArrayList<CloudSource.Cfg> filtered = new ArrayList<>();
+            int onCount = 0;
+            for (CloudSource.Cfg g : accts) {
+                if (cloudProv.equals(g.prov)) {
+                    filtered.add(g);
+                    if (g.on) onCount++;
+                }
+            }
+            final TextView acctHdr = settingsHeader(filtered.size() + " ACCOUNT" + (filtered.size() == 1 ? "" : "S")
+                    + " (" + onCount + " ACTIVE)");
+            cloudContent.addView(acctHdr);
+            if (filtered.isEmpty()) {
+                LinearLayout emptyCard = settingsCard();
+                TextView et = tv(13, DIM, false);
+                et.setText("No accounts for " + CloudSource.providerName(cloudProv) + " yet.");
+                emptyCard.addView(et);
+                cloudContent.addView(emptyCard);
+            } else {
+                for (final CloudSource.Cfg g : filtered) {
+                    cloudContent.addView(cloudAccountCard(g, isCloud, counts.get(g.id), accts.size(), acctHdr, filtered.size()));
+                }
+            }
+            LinearLayout addCard = settingsCard();
+            addCard.setBackground(ThemeUi.roundBg(this, CARD, 12, ThemeUi.withAlpha(ACC, 0x88), 1));
+            addCard.setGravity(Gravity.CENTER);
+            TextView addTv = tv(14, ACC, true);
+            addTv.setText("+ Add " + CloudSource.providerName(cloudProv) + " account");
+            addTv.setGravity(Gravity.CENTER);
+            addTv.setPadding(0, dp(4), 0, dp(4));
+            addCard.addView(addTv);
+            addCard.setOnClickListener(v -> CloudUi.form(MainActivity.this, cloudProv, null));
+            cloudContent.addView(addCard);
+            if (cloudSearchVisible()) refreshCloudResults();
+            return;
+        }
+
         String savedTreeStr = prefs.getString("tree", null);
         Uri savedLocal = null;
         if (savedTreeStr != null) {
@@ -5668,21 +5909,76 @@ public class MainActivity extends Activity {
         });
         cloudContent.addView(cloudCard);
 
-        cloudContent.addView(settingsHeader("CLOUD ACCOUNTS (" + accts.size() + ")"));
-        if (accts.isEmpty()) {
+        // Group added accounts by provider
+        java.util.LinkedHashMap<String, ArrayList<CloudSource.Cfg>> byProv = new java.util.LinkedHashMap<>();
+        for (CloudSource.Cfg g : accts) {
+            ArrayList<CloudSource.Cfg> grp = byProv.get(g.prov);
+            if (grp == null) {
+                grp = new ArrayList<>();
+                byProv.put(g.prov, grp);
+            }
+            grp.add(g);
+        }
+
+        cloudContent.addView(settingsHeader("PROVIDERS (" + byProv.size() + ")"));
+        if (byProv.isEmpty()) {
             LinearLayout emptyCard = settingsCard();
             TextView et = tv(13, DIM, false);
-            et.setText("No cloud accounts added yet. Add the same provider multiple times with notes to organize folders or buckets.");
+            et.setText("No cloud providers added yet. Tap below to add your first bucket or drive.");
             emptyCard.addView(et);
             cloudContent.addView(emptyCard);
         } else {
-            for (final CloudSource.Cfg g : accts) {
-                cloudContent.addView(cloudAccountCard(g, isCloud, counts.get(g.id), accts.size()));
+            for (final java.util.Map.Entry<String, ArrayList<CloudSource.Cfg>> e : byProv.entrySet()) {
+                final String prov = e.getKey();
+                final ArrayList<CloudSource.Cfg> grp = e.getValue();
+                int grpOn = 0, grpSongs = 0;
+                for (CloudSource.Cfg g : grp) {
+                    if (g.on) grpOn++;
+                    Integer sc = counts.get(g.id);
+                    if (sc != null) grpSongs += sc;
+                }
+                LinearLayout pCard = settingsCard();
+                boolean hasOn = isCloud && grpOn > 0;
+                pCard.setBackground(ThemeUi.roundBg(this, CARD, 12,
+                        hasOn ? ThemeUi.withAlpha(ACC, 0x66) : LINE, 1));
+                LinearLayout pRow = new LinearLayout(this);
+                pRow.setOrientation(LinearLayout.HORIZONTAL);
+                pRow.setGravity(Gravity.CENTER_VERTICAL);
+
+                LinearLayout pCol = new LinearLayout(this);
+                pCol.setOrientation(LinearLayout.VERTICAL);
+                TextView pt = tv(15, FG, true);
+                pt.setText(CloudSource.providerName(prov));
+                pCol.addView(pt);
+
+                StringBuilder pSub = new StringBuilder();
+                pSub.append(grp.size()).append(grp.size() == 1 ? " account" : " accounts");
+                pSub.append(" \u00b7 ").append(grpOn).append(" active");
+                if (grpSongs > 0) pSub.append(" \u00b7 ").append(plural(grpSongs, "song", "songs"));
+                TextView ps = tv(12, DIM, false);
+                ps.setText(pSub.toString());
+                ps.setPadding(0, dp(2), 0, 0);
+                pCol.addView(ps);
+                pRow.addView(pCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+
+                TextView arrow = tv(13, ACC, true);
+                arrow.setText(grp.size() + " \u203A");
+                arrow.setPadding(dp(12), dp(6), dp(4), dp(6));
+                pRow.addView(arrow);
+
+                pCard.addView(pRow);
+                pCard.setOnClickListener(v -> {
+                    cloudProv = prov;
+                    setCloudSearch(false);
+                    rebuildCloudRows();
+                    if (cloudScroll != null) cloudScroll.scrollTo(0, 0);
+                });
+                cloudContent.addView(pCard);
             }
         }
 
         LinearLayout addCard = settingsCard();
-        addCard.setBackground(ThemeUi.rectRipple(this, CARD, 12, ThemeUi.withAlpha(ACC, 0x88), 1));
+        addCard.setBackground(ThemeUi.roundBg(this, CARD, 12, ThemeUi.withAlpha(ACC, 0x88), 1));
         addCard.setGravity(Gravity.CENTER);
         TextView addTv = tv(14, ACC, true);
         addTv.setText("+ Add cloud account");
@@ -5699,10 +5995,26 @@ public class MainActivity extends Activity {
             errCard.addView(et);
             cloudContent.addView(errCard);
         }
+        if (cloudSearchVisible()) refreshCloudResults();
     }
 
-    LinearLayout cloudAccountCard(final CloudSource.Cfg g, final boolean isCloud, Integer songCount, final int totalAccts) {
-        LinearLayout card = settingsCard();
+    String cloudAccountSubText(CloudSource.Cfg g, Integer songCount) {
+        StringBuilder sub = new StringBuilder();
+        boolean hasNote = g.note != null && !g.note.trim().isEmpty();
+        sub.append(hasNote ? g.displaySub() : g.providerName());
+        if (songCount != null && songCount > 0) {
+            sub.append(" \u00b7 ").append(plural(songCount, "song", "songs"));
+        }
+        if (!g.on) {
+            sub.append(" \u00b7 Off");
+        }
+        return sub.toString();
+    }
+
+    LinearLayout cloudAccountCard(final CloudSource.Cfg g, final boolean isCloud, final Integer songCount,
+                                  final int totalAccts, final TextView acctHdr, final int provTotal) {
+        final LinearLayout card = settingsCard();
+        card.setTag(g.id);
         boolean highlight = isCloud && g.on;
         card.setBackground(ThemeUi.roundBg(this, CARD, 12, highlight ? ThemeUi.withAlpha(ACC, 0x66) : LINE, 1));
 
@@ -5719,17 +6031,8 @@ public class MainActivity extends Activity {
         titleTv.setEllipsize(TextUtils.TruncateAt.END);
         col.addView(titleTv);
 
-        StringBuilder sub = new StringBuilder();
-        boolean hasNote = g.note != null && !g.note.trim().isEmpty();
-        sub.append(hasNote ? g.displaySub() : g.providerName());
-        if (songCount != null && songCount > 0) {
-            sub.append(" \u00b7 ").append(plural(songCount, "song", "songs"));
-        }
-        if (!g.on) {
-            sub.append(" \u00b7 Off");
-        }
         final TextView subTv = tv(12, DIM, false);
-        subTv.setText(sub.toString());
+        subTv.setText(cloudAccountSubText(g, songCount));
         subTv.setPadding(0, dp(2), 0, 0);
         col.addView(subTv);
         top.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
@@ -5744,7 +6047,18 @@ public class MainActivity extends Activity {
                 return;
             }
             g.on = on;
-            rebuildCloudRows();
+            subTv.setText(cloudAccountSubText(g, songCount));
+            boolean hl = isCloud && on;
+            card.setBackground(ThemeUi.roundBg(MainActivity.this, CARD, 12,
+                    hl ? ThemeUi.withAlpha(ACC, 0x66) : LINE, 1));
+            if (acctHdr != null) {
+                int activeInProv = 0;
+                for (CloudSource.Cfg x : CloudSource.accounts(MainActivity.this)) {
+                    if (g.prov.equals(x.prov) && x.on) activeInProv++;
+                }
+                acctHdr.setText(provTotal + " ACCOUNT" + (provTotal == 1 ? "" : "S")
+                        + " (" + activeInProv + " ACTIVE)");
+            }
         });
         top.addView(sw);
         card.addView(top);
@@ -5806,6 +6120,7 @@ public class MainActivity extends Activity {
                 .setMessage("Remove \"" + g.displayTitle() + "\" from juni? Your files in the cloud are not touched.")
                 .setPositiveButton("Remove", (d, w) -> {
                     CloudSource.remove(MainActivity.this, g.id);
+                    if (provTotal <= 1) cloudProv = null;
                     if (CloudSource.cloudMode(MainActivity.this)) {
                         cloudConnected(-1, totalAccts <= 1);
                     } else {

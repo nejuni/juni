@@ -5,38 +5,34 @@ import android.app.AlertDialog;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.res.ColorStateList;
-import android.graphics.Canvas;
-import android.graphics.Paint;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.ShapeDrawable;
 import android.graphics.drawable.shapes.OvalShape;
 import android.graphics.drawable.shapes.RoundRectShape;
 import android.os.Build;
 import android.util.TypedValue;
-import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsetsController;
-import android.widget.AdapterView;
-import android.widget.BaseAdapter;
 import android.widget.Button;
+import android.widget.CheckedTextView;
 import android.widget.EditText;
-import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ProgressBar;
-import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.Switch;
 import android.widget.TextView;
 
 /**
  * Shared theme helper: applies the active palette (BG, CARD, FG, DIM, ACC, LINE, SEL, TRACK)
- * uniformly across windows, system bars, dialogs, inputs, switches, sliders and buttons.
+ * uniformly across windows, system bars, stock-sized dialogs, inputs, switches, sliders and buttons.
  */
 final class ThemeUi {
     private ThemeUi() {
@@ -174,7 +170,7 @@ final class ThemeUi {
         return t;
     }
 
-    // ------------------------------------------------------------------ themed AlertDialog builder
+    // ------------------------------------------------------------------ stock-sized themed AlertDialog
 
     static Builder dialog(Context c) {
         return new Builder(c);
@@ -183,46 +179,36 @@ final class ThemeUi {
     static final class Builder {
         private final Context ctx;
         private final AlertDialog.Builder raw;
-        private String title;
-        private String message;
         private View customView;
-        private String[] items;
-        private DialogInterface.OnClickListener itemsClick;
-        private boolean singleChoice;
-        private int checkedItem = -1;
 
         Builder(Context c) {
             this.ctx = c;
-            this.raw = new AlertDialog.Builder(c, android.R.style.Theme_Material_Dialog_Alert);
+            this.raw = new AlertDialog.Builder(c);
         }
 
         Builder setTitle(String t) {
-            this.title = t;
+            raw.setTitle(t);
             return this;
         }
 
         Builder setMessage(String m) {
-            this.message = m;
+            raw.setMessage(m);
             return this;
         }
 
         Builder setView(View v) {
             this.customView = v;
+            raw.setView(v);
             return this;
         }
 
         Builder setItems(String[] list, DialogInterface.OnClickListener click) {
-            this.items = list;
-            this.itemsClick = click;
-            this.singleChoice = false;
+            raw.setItems(list, click);
             return this;
         }
 
         Builder setSingleChoiceItems(String[] list, int checked, DialogInterface.OnClickListener click) {
-            this.items = list;
-            this.checkedItem = checked;
-            this.itemsClick = click;
-            this.singleChoice = true;
+            raw.setSingleChoiceItems(list, checked, click);
             return this;
         }
 
@@ -247,17 +233,11 @@ final class ThemeUi {
         }
 
         AlertDialog create() {
-            if (title != null && !title.isEmpty()) {
-                TextView tv = label(ctx, title, 18, MainActivity.FG, true);
-                tv.setPadding(dp(ctx, 22), dp(ctx, 18), dp(ctx, 22), dp(ctx, 6));
-                raw.setCustomTitle(tv);
-            }
-            final AlertDialog[] holder = new AlertDialog[1];
-            View content = buildContent(holder);
-            if (content != null) raw.setView(content);
-
             final AlertDialog dlg = raw.create();
-            holder[0] = dlg;
+            Window w = dlg.getWindow();
+            if (w != null) {
+                w.setWindowAnimations(0);
+            }
             dlg.setOnShowListener(new DialogInterface.OnShowListener() {
                 @Override
                 public void onShow(DialogInterface d) {
@@ -273,107 +253,23 @@ final class ThemeUi {
             return dlg;
         }
 
-        private View buildContent(final AlertDialog[] holder) {
-            if (items != null) {
-                ListView lv = new ListView(ctx);
-                lv.setDivider(new ColorDrawable(withAlpha(MainActivity.LINE, 0x88)));
-                lv.setDividerHeight(1);
-                lv.setPadding(0, dp(ctx, 6), 0, dp(ctx, 6));
-                lv.setAdapter(new BaseAdapter() {
-                    @Override
-                    public int getCount() {
-                        return items.length;
-                    }
-
-                    @Override
-                    public Object getItem(int position) {
-                        return items[position];
-                    }
-
-                    @Override
-                    public long getItemId(int position) {
-                        return position;
-                    }
-
-                    @Override
-                    public View getView(int position, View convertView, ViewGroup parent) {
-                        LinearLayout row;
-                        TextView tv;
-                        RadioDot dot = null;
-                        if (convertView == null) {
-                            row = new LinearLayout(ctx);
-                            row.setOrientation(LinearLayout.HORIZONTAL);
-                            row.setGravity(Gravity.CENTER_VERTICAL);
-                            row.setPadding(dp(ctx, 22), dp(ctx, 12), dp(ctx, 22), dp(ctx, 12));
-                            if (singleChoice) {
-                                dot = new RadioDot(ctx);
-                                LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(ctx, 20), dp(ctx, 20));
-                                dlp.rightMargin = dp(ctx, 14);
-                                row.addView(dot, dlp);
-                            }
-                            tv = label(ctx, "", 15, MainActivity.FG, false);
-                            row.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-                            row.setTag(new Object[]{tv, dot});
-                        } else {
-                            row = (LinearLayout) convertView;
-                            Object[] tag = (Object[]) row.getTag();
-                            tv = (TextView) tag[0];
-                            dot = (RadioDot) tag[1];
-                        }
-                        boolean sel = singleChoice && position == checkedItem;
-                        row.setBackgroundColor(sel ? MainActivity.SEL : 0);
-                        tv.setText(items[position]);
-                        tv.setTextColor(sel ? MainActivity.ACC : MainActivity.FG);
-                        tv.setTypeface(sel ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-                        if (dot != null) dot.setChecked(sel);
-                        return row;
-                    }
-                });
-                lv.setOnItemClickListener(new AdapterView.OnItemClickListener() {
-                    @Override
-                    public void onItemClick(AdapterView<?> parent, View view, int position, long id) {
-                        AlertDialog dlg = holder[0];
-                        if (!singleChoice && dlg != null) dlg.dismiss();
-                        if (itemsClick != null) itemsClick.onClick(dlg, position);
-                    }
-                });
-                return lv;
-            }
-
-            if (message != null && customView != null) {
-                LinearLayout wrap = new LinearLayout(ctx);
-                wrap.setOrientation(LinearLayout.VERTICAL);
-                TextView msg = label(ctx, message, 14, MainActivity.DIM, false);
-                msg.setPadding(dp(ctx, 22), dp(ctx, 8), dp(ctx, 22), dp(ctx, 4));
-                msg.setLineSpacing(dp(ctx, 2), 1.15f);
-                wrap.addView(msg);
-                wrap.addView(customView);
-                return wrap;
-            }
-
-            if (message != null) {
-                ScrollView sv = new ScrollView(ctx);
-                TextView msg = label(ctx, message, 14, MainActivity.mixColor(MainActivity.FG, MainActivity.DIM, 0.15f), false);
-                msg.setPadding(dp(ctx, 22), dp(ctx, 10), dp(ctx, 22), dp(ctx, 12));
-                msg.setLineSpacing(dp(ctx, 2), 1.18f);
-                msg.setTextIsSelectable(true);
-                sv.addView(msg);
-                return sv;
-            }
-
-            return customView;
-        }
-
         private void applyShown(AlertDialog dlg) {
             Window w = dlg.getWindow();
             if (w != null) {
-                w.setBackgroundDrawable(roundBg(ctx, MainActivity.CARD, 18, MainActivity.LINE, 1));
-                w.setDimAmount(0.62f);
+                View decor = w.getDecorView();
+                Rect pad = new Rect();
+                Drawable orig = decor != null ? decor.getBackground() : null;
+                if (orig != null) orig.getPadding(pad);
+                int ix = Math.max(dp(ctx, 16), pad.left);
+                int iy = Math.max(dp(ctx, 16), pad.top);
+                w.setBackgroundDrawable(new InsetDrawable(
+                        roundBg(ctx, MainActivity.CARD, 12, MainActivity.LINE, 1), ix, iy, ix, iy));
+                w.setDimAmount(0.58f);
+                if (decor != null) tintChrome(decor);
             }
             Button pos = dlg.getButton(AlertDialog.BUTTON_POSITIVE);
             if (pos != null) {
                 pos.setTextColor(MainActivity.ACC);
-                pos.setTypeface(Typeface.DEFAULT_BOLD);
                 pos.setAllCaps(false);
             }
             Button neg = dlg.getButton(AlertDialog.BUTTON_NEGATIVE);
@@ -387,37 +283,59 @@ final class ThemeUi {
                 neu.setAllCaps(false);
             }
         }
-    }
 
-    private static final class RadioDot extends View {
-        private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private boolean checked;
+        private void tintChrome(View v) {
+            if (v == null || v == customView) return;
+            if (v instanceof ListView) {
+                final ListView lv = (ListView) v;
+                lv.setSelector(rowRipple());
+                for (int i = 0; i < lv.getChildCount(); i++) {
+                    tintListRow(lv.getChildAt(i));
+                }
+                lv.setOnHierarchyChangeListener(new ViewGroup.OnHierarchyChangeListener() {
+                    @Override
+                    public void onChildViewAdded(View parent, View child) {
+                        tintListRow(child);
+                    }
 
-        RadioDot(Context c) {
-            super(c);
-            float d = c.getResources().getDisplayMetrics().density;
-            ring.setStyle(Paint.Style.STROKE);
-            ring.setStrokeWidth(2f * d);
-            dot.setStyle(Paint.Style.FILL);
-            dot.setColor(MainActivity.ACC);
-        }
-
-        void setChecked(boolean ch) {
-            if (checked != ch) {
-                checked = ch;
-                invalidate();
+                    @Override
+                    public void onChildViewRemoved(View parent, View child) {
+                    }
+                });
+                return;
+            }
+            if (v instanceof Button) return;
+            if (v instanceof TextView) {
+                TextView tv = (TextView) v;
+                if (tv.getId() == android.R.id.message) {
+                    tv.setTextColor(MainActivity.mixColor(MainActivity.FG, MainActivity.DIM, 0.14f));
+                } else {
+                    tv.setTextColor(MainActivity.FG);
+                }
+                return;
+            }
+            if (v instanceof ViewGroup) {
+                ViewGroup vg = (ViewGroup) v;
+                for (int i = 0; i < vg.getChildCount(); i++) {
+                    tintChrome(vg.getChildAt(i));
+                }
             }
         }
 
-        @Override
-        protected void onDraw(Canvas cv) {
-            float cx = getWidth() / 2f;
-            float cy = getHeight() / 2f;
-            float r = Math.min(cx, cy) * 0.78f;
-            ring.setColor(checked ? MainActivity.ACC : MainActivity.DIM);
-            cv.drawCircle(cx, cy, r, ring);
-            if (checked) cv.drawCircle(cx, cy, r * 0.52f, dot);
+        private void tintListRow(View v) {
+            if (v == null) return;
+            if (v instanceof CheckedTextView) {
+                CheckedTextView ctv = (CheckedTextView) v;
+                ctv.setCheckMarkTintList(ColorStateList.valueOf(MainActivity.ACC));
+                ctv.setTextColor(ctv.isChecked() ? MainActivity.ACC : MainActivity.FG);
+            } else if (v instanceof TextView) {
+                ((TextView) v).setTextColor(MainActivity.FG);
+            } else if (v instanceof ViewGroup) {
+                ViewGroup vg = (ViewGroup) v;
+                for (int i = 0; i < vg.getChildCount(); i++) {
+                    tintListRow(vg.getChildAt(i));
+                }
+            }
         }
     }
 }

@@ -94,18 +94,7 @@ final class CloudSource {
         boolean on = true;   // switched-off accounts stay saved but are left out of the library
 
         String providerName() {
-            if ("cf".equals(prov)) return "Cloudflare R2";
-            if ("db".equals(prov)) return "Dropbox";
-            if ("gd".equals(prov)) return "Google Drive";
-            if ("pc".equals(prov)) return "pCloud";
-            if ("fb".equals(prov)) return "Filebase";
-            if ("bb".equals(prov)) return "DBByte";
-            if ("ip".equals(prov)) return "IPSwarm";
-            if ("ic".equals(prov)) return "Impossible Cloud";
-            if ("sb".equals(prov)) return "Supabase";
-            if ("tg".equals(prov)) return "Tigris";
-            if ("sj".equals(prov)) return "Storj";
-            return "Backblaze B2";
+            return CloudSource.providerName(prov);
         }
 
         String location() {
@@ -265,9 +254,40 @@ final class CloudSource {
         }
     }
 
+    static String providerName(String prov) {
+        if ("cf".equals(prov)) return "Cloudflare R2";
+        if ("db".equals(prov)) return "Dropbox";
+        if ("gd".equals(prov)) return "Google Drive";
+        if ("pc".equals(prov)) return "pCloud";
+        if ("fb".equals(prov)) return "Filebase";
+        if ("bb".equals(prov)) return "DBByte";
+        if ("ip".equals(prov)) return "IPSwarm";
+        if ("ic".equals(prov)) return "Impossible Cloud";
+        if ("sb".equals(prov)) return "Supabase";
+        if ("tg".equals(prov)) return "Tigris";
+        if ("sj".equals(prov)) return "Storj";
+        return "Backblaze B2";
+    }
+
+    private static volatile Map<String, Integer> cachedCounts;
+
+    static Map<String, Integer> accountSongCountsIfReady() {
+        Map<String, Integer> cc = cachedCounts;
+        if (cc != null) return cc;
+        Map<String, String> r = routes;
+        if (r == null) return null;
+        return computeCounts(r);
+    }
+
     static Map<String, Integer> accountSongCounts(Context c) {
+        Map<String, Integer> cc = cachedCounts;
+        if (cc != null) return cc;
+        return computeCounts(routes(c));
+    }
+
+    private static Map<String, Integer> computeCounts(Map<String, String> r) {
         HashMap<String, Integer> counts = new HashMap<>();
-        for (Map.Entry<String, String> e : routes(c).entrySet()) {
+        for (Map.Entry<String, String> e : r.entrySet()) {
             String p = e.getKey();
             // Skip cover/thumb/lyrics asset routes; count audio paths only
             if (p.startsWith("thumbs/") || p.startsWith("covers/") || p.startsWith("lyrics/")) continue;
@@ -281,6 +301,7 @@ final class CloudSource {
             Integer cur = counts.get(id);
             counts.put(id, cur == null ? 1 : cur + 1);
         }
+        cachedCounts = counts;
         return counts;
     }
 
@@ -332,6 +353,7 @@ final class CloudSource {
     static void afterRestore(Context c) {
         resetSession();
         routes = null;
+        cachedCounts = null;
         new File(c.getApplicationContext().getFilesDir(), ROUTES_FILE).delete();
     }
 
@@ -359,6 +381,7 @@ final class CloudSource {
 
     private static void saveRoutes(Context c, Map<String, String> r) {
         routes = r;
+        cachedCounts = null;
         File dir = c.getApplicationContext().getFilesDir();
         File tmp = new File(dir, ROUTES_FILE + ".tmp");
         try (FileOutputStream o = new FileOutputStream(tmp)) {
