@@ -236,6 +236,9 @@ public class MainActivity extends Activity {
     int playerPage = PAGE_NOW;
     int dragPos = -1;
     String heroArtKey, lyricsLoadedUri;
+    String tempLyricsUri;
+    Lyrics.Result tempLyrics;
+    LyricsFinder.SearchResult tempLyricsSource;
     Lyrics.Result curLyrics = Lyrics.Result.EMPTY;
     Player.Track undoTrack;
     int undoPos = -1;
@@ -2585,6 +2588,20 @@ public class MainActivity extends Activity {
         }
         if (t.uri.equals(lyricsLoadedUri)) return;
         lyricsLoadedUri = t.uri;
+        if (tempLyricsUri != null && !tempLyricsUri.equals(t.uri)) {
+            tempLyricsUri = null;
+            tempLyrics = null;
+            tempLyricsSource = null;
+        }
+        if (tempLyrics != null && t.uri.equals(tempLyricsUri)) {
+            curLyrics = tempLyrics;
+            if (lyricsView != null) {
+                lyricsView.setLyrics(tempLyrics);
+                lyricsView.updatePlayback(Player.position(), !Player.paused);
+            }
+            syncActionStates(t);
+            return;
+        }
         Lyrics.Result hit = Lyrics.cached(t.uri);
         if (hit != null) {
             curLyrics = hit;
@@ -5027,50 +5044,67 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------ Three-dot menu & Find Lyrics
 
     void showNowPlayingMoreMenu() {
-        Player.Track t = Player.cur();
+        final Player.Track t = Player.cur();
         if (t == null) {
-            // nothing playing: only the entries that don't need a song
-            ThemeUi.dialog(this)
-                    .setItems(new String[]{"Equalizer"}, new DialogInterface.OnClickListener() {
-                        @Override
-                        public void onClick(DialogInterface d, int which) {
-                            EqController.showDialog(MainActivity.this, () -> syncActionStates(Player.cur()));
-                        }
-                    })
-                    .show();
+            Toast.makeText(this, "Nothing playing", Toast.LENGTH_SHORT).show();
             return;
         }
-        String[] items = new String[]{"Embed lyrics", "Song info", "Equalizer"};
+        final boolean hasTemp = tempLyrics != null && t.uri.equals(tempLyricsUri);
+        final boolean canEmbedTemp = hasTemp && tempLyricsSource != null && !CloudSource.isCloudUri(t.uri);
+        ArrayList<String> list = new ArrayList<>();
+        list.add("Embed lyrics");
+        list.add("Check lyrics");
+        if (canEmbedTemp) list.add("Embed current lyrics");
+        if (hasTemp) list.add("Reset lyrics");
+        list.add("Song info");
+        final String[] items = list.toArray(new String[0]);
         ThemeUi.dialog(this)
                 .setTitle(t.title)
                 .setItems(items, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int which) {
-                        if (which == 0) showEmbedLyricsOptions();
-                        else if (which == 1) showCurrentTrackInfo();
-                        else EqController.showDialog(MainActivity.this, () -> syncActionStates(Player.cur()));
+                        String picked = items[which];
+                        if ("Embed lyrics".equals(picked)) showLyricsActionOptions(false);
+                        else if ("Check lyrics".equals(picked)) showLyricsActionOptions(true);
+                        else if ("Embed current lyrics".equals(picked)) embedFetchedLyrics(tempLyricsSource, t);
+                        else if ("Reset lyrics".equals(picked)) resetTemporaryLyrics(t);
+                        else showCurrentTrackInfo();
                     }
                 })
                 .show();
     }
 
-    void showEmbedLyricsOptions() {
+    void resetTemporaryLyrics(Player.Track track) {
+        tempLyricsUri = null;
+        tempLyrics = null;
+        tempLyricsSource = null;
+        Player.Track cur = Player.cur();
+        if (cur != null && track != null && cur.uri.equals(track.uri)) {
+            lyricsLoadedUri = null;
+            ensureLyricsLoaded(cur);
+            if (lyricsView != null) lyricsView.updatePlayback(Player.position(), !Player.paused);
+            syncActionStates(cur);
+        }
+        Toast.makeText(this, "Reverted to original lyrics", Toast.LENGTH_SHORT).show();
+    }
+
+    void showLyricsActionOptions(final boolean checkOnly) {
         final Player.Track track = Player.cur();
         if (track == null) return;
         String[] items = new String[]{"Find lyrics", "Paste lyrics"};
         ThemeUi.dialog(this)
-                .setTitle("Embed lyrics")
+                .setTitle(checkOnly ? "Check lyrics" : "Embed lyrics")
                 .setItems(items, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int which) {
-                        if (which == 0) showFindLyricsProviders();
-                        else showPasteLyricsDialog(track);
+                        if (which == 0) showFindLyricsProviders(checkOnly);
+                        else showPasteLyricsDialog(track, checkOnly);
                     }
                 })
                 .show();
     }
 
-    void showPasteLyricsDialog(final Player.Track track) {
+    void showPasteLyricsDialog(final Player.Track track, final boolean checkOnly) {
         final EditText input = new EditText(this);
         input.setHint("Paste lyrics here");
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
@@ -5093,7 +5127,7 @@ public class MainActivity extends Activity {
                 .setTitle("Paste lyrics")
                 .setView(wrap)
                 .setNegativeButton("Cancel", null)
-                .setPositiveButton("Embed", null)
+                .setPositiveButton(checkOnly ? "Use lyrics" : "Embed", null)
                 .create();
         dlg.getWindow().setSoftInputMode(
                 android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
@@ -5112,11 +5146,13 @@ public class MainActivity extends Activity {
             if (text.matches("(?s).*<\\d+:\\d+(?:\\.\\d+)?>.*")) kind = LyricsFinder.KIND_SYLLABLE;
             else if (java.util.regex.Pattern.compile("^\\[\\d+:\\d+(?:[.:]\\d+)?\\][^\\n\\[]*\\[\\d+:\\d+(?:[.:]\\d+)?\\][^\\n\\[]*\\[\\d+:\\d+(?:[.:]\\d+)?\\]", java.util.regex.Pattern.MULTILINE).matcher(text).find()) kind = LyricsFinder.KIND_SYLLABLE;
             else if (text.matches("(?s).*\\[\\d+:\\d+(?:\\.\\d+)?\\].*")) kind = LyricsFinder.KIND_SIMPLE_LRC;
-            embedFetchedLyrics(new LyricsFinder.SearchResult("Pasted", text, kind, null), track);
+            LyricsFinder.SearchResult res = new LyricsFinder.SearchResult("Pasted", text, kind, null);
+            if (checkOnly) applyTemporaryLyrics(res, track);
+            else embedFetchedLyrics(res, track);
         });
     }
 
-    void showFindLyricsProviders() {
+    void showFindLyricsProviders(final boolean checkOnly) {
         final Player.Track track = Player.cur();
         if (track == null) return;
         String[] rows = new String[LyricsFinder.PROVIDERS.length];
@@ -5128,14 +5164,14 @@ public class MainActivity extends Activity {
                 .setItems(rows, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int which) {
-                        runProviderSearch(LyricsFinder.PROVIDERS[which], track);
+                        runProviderSearch(LyricsFinder.PROVIDERS[which], track, checkOnly);
                     }
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
     }
 
-    void runProviderSearch(final String provider, final Player.Track track) {
+    void runProviderSearch(final String provider, final Player.Track track, final boolean checkOnly) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.HORIZONTAL);
         box.setGravity(Gravity.CENTER_VERTICAL);
@@ -5173,19 +5209,19 @@ public class MainActivity extends Activity {
                             ThemeUi.dialog(MainActivity.this)
                                     .setTitle(provider)
                                     .setMessage(res.error != null ? res.error : "No lyrics found.")
-                                    .setPositiveButton("Try another provider", (d, w) -> showFindLyricsProviders())
+                                    .setPositiveButton("Try another provider", (d, w) -> showFindLyricsProviders(checkOnly))
                                     .setNegativeButton("Close", null)
                                     .show();
                             return;
                         }
-                        showFetchedLyricsPreview(res, track);
+                        showFetchedLyricsPreview(res, track, checkOnly);
                     }
                 });
             }
         });
     }
 
-    void showFetchedLyricsPreview(final LyricsFinder.SearchResult res, final Player.Track track) {
+    void showFetchedLyricsPreview(final LyricsFinder.SearchResult res, final Player.Track track, final boolean checkOnly) {
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
         wrap.setPadding(dp(18), dp(8), dp(18), dp(8));
@@ -5206,15 +5242,45 @@ public class MainActivity extends Activity {
         ThemeUi.dialog(this)
                 .setTitle(track.title)
                 .setView(wrap)
-                .setPositiveButton("Embed", new DialogInterface.OnClickListener() {
+                .setPositiveButton(checkOnly ? "Use lyrics" : "Embed", new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int w) {
-                        embedFetchedLyrics(res, track);
+                        if (checkOnly) applyTemporaryLyrics(res, track);
+                        else embedFetchedLyrics(res, track);
                     }
                 })
-                .setNeutralButton("Providers", (d, w) -> showFindLyricsProviders())
+                .setNeutralButton("Providers", (d, w) -> showFindLyricsProviders(checkOnly))
                 .setNegativeButton("Cancel", null)
                 .show();
+    }
+
+    void applyTemporaryLyrics(LyricsFinder.SearchResult res, Player.Track track) {
+        if (track == null || res == null) return;
+        String payload = res.embedText();
+        Lyrics.Result parsed = Lyrics.parse(payload);
+        if (parsed.lines.isEmpty()) {
+            Toast.makeText(this, "No usable lyrics found", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        tempLyricsUri = track.uri;
+        tempLyrics = parsed;
+        tempLyricsSource = res;
+        Player.Track cur = Player.cur();
+        if (cur != null && cur.uri.equals(track.uri)) {
+            lyricsLoadedUri = track.uri;
+            curLyrics = parsed;
+            if (lyricsView != null) {
+                lyricsView.setLyrics(parsed);
+                lyricsView.updatePlayback(Player.position(), !Player.paused);
+            }
+            syncActionStates(cur);
+            if (!BatterySaver.noLyrics() && queueOpen && playerPage != PAGE_LYRICS) {
+                setPlayerPage(PAGE_LYRICS);
+            }
+        }
+        Toast.makeText(this,
+                "Showing " + res.kindLabel() + " from " + res.provider + " (temporary)",
+                Toast.LENGTH_SHORT).show();
     }
 
     void embedFetchedLyrics(final LyricsFinder.SearchResult res, final Player.Track track) {
@@ -5241,10 +5307,16 @@ public class MainActivity extends Activity {
                     public void run() {
                         if (isDestroyed()) return;
                         if (wr.ok) {
+                            if (track.uri.equals(tempLyricsUri)) {
+                                tempLyricsUri = null;
+                                tempLyrics = null;
+                                tempLyricsSource = null;
+                            }
                             Lyrics.Result parsed = Lyrics.parse(embedPayload);
                             Lyrics.putCache(track.uri, parsed);
                             Player.Track cur = Player.cur();
                             if (cur != null && cur.uri.equals(track.uri)) {
+                                lyricsLoadedUri = track.uri;
                                 curLyrics = parsed;
                                 if (lyricsView != null) {
                                     lyricsView.setLyrics(parsed);
