@@ -24,7 +24,8 @@ final class BackupManager {
     private BackupManager() {
     }
 
-    static String exportToUri(Context ctx, SQLiteDatabase db, Uri uri) throws Exception {
+    /** Everything the plain backup holds, as JSON (no accounts, keys or secrets). */
+    static JSONObject buildJson(Context ctx, SQLiteDatabase db) throws Exception {
         JSONObject root = new JSONObject();
         root.put("version", BACKUP_VERSION);
         root.put("app", "juni");
@@ -90,12 +91,18 @@ final class BackupManager {
         // Listening history & Replay stats
         root.put("stats", ListeningStats.exportJson(db));
 
+        return root;
+    }
+
+    static String exportToUri(Context ctx, SQLiteDatabase db, Uri uri) throws Exception {
+        JSONObject root = buildJson(ctx, db);
         byte[] data = root.toString(2).getBytes(StandardCharsets.UTF_8);
         try (OutputStream out = ctx.getContentResolver().openOutputStream(uri, "wt")) {
             if (out == null) throw new IllegalStateException("Cannot write file");
             out.write(data);
         }
-        return "Exported " + pls.length() + " playlists, " + favs.length() + " favourites & history";
+        return "Exported " + root.getJSONArray("playlists").length() + " playlists, "
+                + root.getJSONArray("favourites").length() + " favourites & history";
     }
 
     static String importFromUri(Context ctx, SQLiteDatabase db, Uri uri) throws Exception {
@@ -114,13 +121,18 @@ final class BackupManager {
             throw new IllegalArgumentException("Not a juni backup file");
         }
 
+        return applyJson(ctx, db, root);
+    }
+
+    /** Restores the parts of a backup that buildJson wrote. */
+    static String applyJson(Context ctx, SQLiteDatabase db, JSONObject root) throws Exception {
         // Restore app & EQ settings (preserve current folder tree URI if none in backup or already granted)
         JSONObject po = root.optJSONObject("prefs");
         if (po != null) {
             SharedPreferences sp = ctx.getSharedPreferences("p", Context.MODE_PRIVATE);
             String curTree = sp.getString("tree", null);
             applyJsonToPrefs(sp, po, true);
-            if (curTree != null) sp.edit().putString("tree", curTree).apply();
+            if (curTree != null) sp.edit().putString("tree", curTree).commit();
         }
         JSONObject eqo = root.optJSONObject("eqPrefs");
         if (eqo != null) {
@@ -136,7 +148,7 @@ final class BackupManager {
                     .putInt("pos", qo.optInt("pos", 0))
                     .putBoolean("shuffle", qo.optBoolean("shuffle", false))
                     .putInt("repeat", qo.optInt("repeat", 0))
-                    .apply();
+                    .commit();
         }
 
         // Restore favourites
@@ -189,7 +201,7 @@ final class BackupManager {
         try {
             for (Map.Entry<String, ?> e : p.getAll().entrySet()) {
                 String k = e.getKey();
-                if ("tree".equals(k) || "reopenSettings".equals(k)) continue;
+                if ("tree".equals(k) || "reopenSettings".equals(k) || CloudSource.isCloudPref(k)) continue;
                 Object v = e.getValue();
                 if (v != null) o.put(k, v);
             }
@@ -203,7 +215,7 @@ final class BackupManager {
         Iterator<String> keys = o.keys();
         while (keys.hasNext()) {
             String k = keys.next();
-            if (skipTree && ("tree".equals(k) || "reopenSettings".equals(k))) continue;
+            if (skipTree && ("tree".equals(k) || "reopenSettings".equals(k) || CloudSource.isCloudPref(k))) continue;
             Object v = o.opt(k);
             if (v instanceof Boolean) ed.putBoolean(k, (Boolean) v);
             else if (v instanceof Integer) ed.putInt(k, (Integer) v);
@@ -212,6 +224,6 @@ final class BackupManager {
             else if (v instanceof Float) ed.putFloat(k, (Float) v);
             else if (v instanceof String) ed.putString(k, (String) v);
         }
-        ed.apply();
+        ed.commit();
     }
 }

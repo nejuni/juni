@@ -122,8 +122,8 @@ final class EqController {
                 }, "rg-scan").start();
             }
         }
-        if (enabled || loudnessEnabled) {
-            ensureEffects(enabled);
+        if (enabled || (loudnessEnabled && !BatterySaver.noDsp())) {
+            ensureEffects(enabled && !BatterySaver.noDsp());
             applyAll();
         }
     }
@@ -173,11 +173,20 @@ final class EqController {
         }
     }
 
+    static synchronized void reapply() {
+        if (sessionId <= 0) return;
+        if (!BatterySaver.noDsp() && (enabled || loudnessEnabled)) {
+            ensureEffects(enabled);
+        }
+        applyAll();
+    }
+
     private static void applyLoudnessOnly() {
         if (loudness == null) return;
         try {
+            boolean on = loudnessEnabled && !BatterySaver.noDsp();
             loudness.setTargetGain(loudnessTargetMb);
-            loudness.setEnabled(loudnessEnabled);
+            loudness.setEnabled(on);
         } catch (Exception ignored) {
         }
     }
@@ -242,10 +251,12 @@ final class EqController {
     }
 
     private static void applyAll() {
+        boolean bypass = BatterySaver.noDsp();
         try {
             if (eq != null) {
-                eq.setEnabled(enabled);
-                if (enabled) {
+                boolean eqOn = enabled && !bypass;
+                eq.setEnabled(eqOn);
+                if (eqOn) {
                     if (selectedPreset >= 0 && selectedPreset < eq.getNumberOfPresets()) {
                         eq.usePreset((short) selectedPreset);
                         for (short i = 0; i < numBands; i++) {
@@ -260,8 +271,9 @@ final class EqController {
                 }
             }
             if (bass != null) {
-                bass.setEnabled(enabled && bassStrength > 0);
-                if (enabled && bass.getStrengthSupported()) {
+                boolean bassOn = enabled && !bypass && bassStrength > 0;
+                bass.setEnabled(bassOn);
+                if (bassOn && bass.getStrengthSupported()) {
                     bass.setStrength((short) bassStrength);
                 }
             }
@@ -295,6 +307,7 @@ final class EqController {
         sw.setText("Equalizer  ");
         sw.setTextColor(MainActivity.FG);
         sw.setChecked(enabled);
+        ThemeUi.styleSwitch(sw);
         top.addView(sw);
         top.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1));
 
@@ -321,7 +334,7 @@ final class EqController {
 
         presetBtn.setOnClickListener(v -> {
             if (presetNames.length == 0) return;
-            new AlertDialog.Builder(ctx)
+            ThemeUi.dialog(ctx)
                     .setTitle("Preset")
                     .setItems(presetNames, (d2, which) -> {
                         selectedPreset = which;
@@ -359,6 +372,7 @@ final class EqController {
             sb.setMax(range);
             short curVal = customLevels != null && band < customLevels.length ? customLevels[band] : 0;
             sb.setProgress(Math.max(0, Math.min(range, curVal - minLevel)));
+            ThemeUi.styleSeekBar(sb);
             bandBars[band] = sb;
             row.addView(sb, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
@@ -418,6 +432,7 @@ final class EqController {
         SeekBar bassSb = new SeekBar(ctx);
         bassSb.setMax(1000);
         bassSb.setProgress(bassStrength);
+        ThemeUi.styleSeekBar(bassSb);
         bassRow.addView(bassSb, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         final TextView bassPct = new TextView(ctx);
         bassPct.setTextColor(MainActivity.FG);
@@ -452,7 +467,7 @@ final class EqController {
 
         ScrollView sv = new ScrollView(ctx);
         sv.addView(root);
-        new AlertDialog.Builder(ctx)
+        ThemeUi.dialog(ctx)
                 .setTitle("Equalizer")
                 .setView(sv)
                 .setNeutralButton("Reset", (d2, w) -> {

@@ -11,6 +11,7 @@ import java.util.List;
 /** Single SQLite file holds the whole library + playlists + favourites; lists are read straight from cursors (low RAM). */
 final class Db extends SQLiteOpenHelper {
     private static SQLiteDatabase inst;
+    private final Context appCtx;
 
     static synchronized SQLiteDatabase get(Context c) {
         if (inst == null || !inst.isOpen()) {
@@ -20,7 +21,8 @@ final class Db extends SQLiteOpenHelper {
     }
 
     private Db(Context c) {
-        super(c, "lib.db", null, 5);
+        super(c, "lib.db", null, 6);
+        appCtx = c;
         setWriteAheadLoggingEnabled(true);
     }
 
@@ -75,6 +77,12 @@ final class Db extends SQLiteOpenHelper {
         }
         if (o < 5) {
             createHistoryTables(d);
+        }
+        if (o < 6) {
+            // thumbnails went from 160px to 256px: re-read tags once so covers are rebuilt sharper
+            ArtCache.init(appCtx);
+            ArtCache.clearDisk();
+            d.execSQL("UPDATE songs SET meta=0");
         }
     }
 

@@ -14,20 +14,31 @@ import java.io.File;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Tiny album-art cache: 160px JPEGs on disk, ~4 MB LRU in memory, decoded lazily off the UI thread. */
+/** Tiny album-art cache: 256px JPEGs on disk, ~8 MB LRU in memory, decoded lazily off the UI thread. */
 final class ArtCache {
     private static File dir;
     private static LruCache<String, Bitmap> cache;
     private static final ExecutorService EX = Executors.newSingleThreadExecutor();
+    /** Separate thread for cloud covers so a slow download never blocks the list thumbnails. */
+    private static final ExecutorService EXNET = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static String heroUri;
     private static Bitmap heroBitmap;
+    private static Bitmap blackBm;
+
+    static synchronized Bitmap blackBitmap() {
+        if (blackBm == null || blackBm.isRecycled()) {
+            blackBm = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888);
+            blackBm.eraseColor(android.graphics.Color.BLACK);
+        }
+        return blackBm;
+    }
 
     static synchronized void init(Context c) {
         if (dir != null) return;
         dir = new File(c.getApplicationContext().getFilesDir(), "art");
         dir.mkdirs();
-        cache = new LruCache<String, Bitmap>(4 * 1024 * 1024) {
+        cache = new LruCache<String, Bitmap>(8 * 1024 * 1024) {
             @Override
             protected int sizeOf(String k, Bitmap b) {
                 return b.getByteCount();
@@ -56,6 +67,11 @@ final class ArtCache {
     }
 
     static void load(final ImageView iv, final String key) {
+        if (BatterySaver.blackArt()) {
+            iv.setTag("bs_black");
+            iv.setImageBitmap(blackBitmap());
+            return;
+        }
         Object prevTag = iv.getTag();
         iv.setTag(key);
         if (key == null || key.isEmpty()) {
@@ -77,7 +93,7 @@ final class ArtCache {
                 File f = file(key);
                 if (!f.exists()) return;
                 BitmapFactory.Options o = new BitmapFactory.Options();
-                o.inPreferredConfig = Bitmap.Config.RGB_565;
+                o.inPreferredConfig = Bitmap.Config.ARGB_8888;
                 final Bitmap bm = BitmapFactory.decodeFile(f.getPath(), o);
                 if (bm == null) return;
                 cache.put(key, bm);
@@ -100,27 +116,36 @@ final class ArtCache {
                 ? heroBitmap : null;
     }
 
-    /** Decodes sharp cover art (>=512px) synchronously from embedded tags, falling back to 160px disk cache. */
+    /** Decodes cover bytes down to the smallest size that is still >= 768px on its short side. */
+    private static Bitmap decodeSampled(byte[] raw) {
+        if (raw == null || raw.length == 0) return null;
+        try {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(raw, 0, raw.length, o);
+            int s = 1;
+            while (o.outWidth / (s * 2) >= 768 && o.outHeight / (s * 2) >= 768) s *= 2;
+            o = new BitmapFactory.Options();
+            o.inSampleSize = s;
+            o.inPreferredConfig = Bitmap.Config.ARGB_8888;
+            return BitmapFactory.decodeByteArray(raw, 0, raw.length, o);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** Decodes sharp cover art (>=512px) synchronously from embedded tags, falling back to the disk thumbnail. */
     private static Bitmap decodeHeroSync(Context ctx, String uriString, String fallbackKey) {
         Bitmap cached = cachedHero(uriString);
         if (cached != null) return cached;
         Bitmap decoded = null;
-        if (uriString != null && !uriString.isEmpty()) {
+        if (CloudSource.isCloudUri(uriString)) {
+            decoded = decodeSampled(CloudSource.heroBytes(ctx, uriString));
+        } else if (uriString != null && !uriString.isEmpty()) {
             MediaMetadataRetriever mmr = new MediaMetadataRetriever();
             try {
                 mmr.setDataSource(ctx.getApplicationContext(), Uri.parse(uriString));
-                byte[] raw = mmr.getEmbeddedPicture();
-                if (raw != null && raw.length > 0) {
-                    BitmapFactory.Options o = new BitmapFactory.Options();
-                    o.inJustDecodeBounds = true;
-                    BitmapFactory.decodeByteArray(raw, 0, raw.length, o);
-                    int s = 1;
-                    while (o.outWidth / (s * 2) >= 768 && o.outHeight / (s * 2) >= 768) s *= 2;
-                    o = new BitmapFactory.Options();
-                    o.inSampleSize = s;
-                    o.inPreferredConfig = Bitmap.Config.ARGB_8888;
-                    decoded = BitmapFactory.decodeByteArray(raw, 0, raw.length, o);
-                }
+                decoded = decodeSampled(mmr.getEmbeddedPicture());
             } catch (Throwable ignored) {
             } finally {
                 try {
@@ -139,12 +164,16 @@ final class ArtCache {
     /** Asynchronous high-res cover loader for Notification, Lock Screen, and Widgets. */
     static void loadHeroBitmap(final Context ctx, final String uriString, final String fallbackKey, final BitmapCb cb) {
         if (cb == null) return;
+        if (BatterySaver.blackArt()) {
+            cb.onReady(blackBitmap());
+            return;
+        }
         Bitmap hit = cachedHero(uriString);
         if (hit != null) {
             cb.onReady(hit);
             return;
         }
-        EX.execute(new Runnable() {
+        (CloudSource.isCloudUri(uriString) ? EXNET : EX).execute(new Runnable() {
             @Override
             public void run() {
                 final Bitmap result = decodeHeroSync(ctx, uriString, fallbackKey);
@@ -166,6 +195,11 @@ final class ArtCache {
 
     /** Loads a sharper cover (up to ~768-1535px) only for the single active Now-Playing track, keeping RAM bounded. */
     static void loadHero(final Context ctx, final ImageView iv, final String uriString, final String fallbackKey) {
+        if (BatterySaver.blackArt()) {
+            iv.setTag("bs_black");
+            iv.setImageBitmap(blackBitmap());
+            return;
+        }
         final String tag = uriString != null ? uriString : (fallbackKey != null ? fallbackKey : "");
         iv.setTag(tag);
         if (tag.isEmpty()) {
@@ -183,7 +217,7 @@ final class ArtCache {
             iv.setImageDrawable(null);
         }
         if (uriString == null || uriString.isEmpty()) return;
-        EX.execute(new Runnable() {
+        (CloudSource.isCloudUri(uriString) ? EXNET : EX).execute(new Runnable() {
             @Override
             public void run() {
                 if (!tag.equals(iv.getTag())) return;

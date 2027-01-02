@@ -40,6 +40,7 @@ Dependency-free Android music player (pure Java, zero external libraries) engine
 
 ### History, Backup & System Integration
 - **Listening History & Replay Stats**: On-device SQLite tracking (`History & Replay` icon in top-right header and Settings) showing **Total Listened**, **Biggest Day**, **Top Artist**, **Top Album**, **Top Song**, **Recently Played**, and **Most Played** lists.
+- **Encrypted Full Backup**: **Export / Import everything (encrypted)** saves settings, playlists, favourites, queue, EQ, listening history, cloud accounts with their keys and tokens, and the Last.fm login in one `.junibak` file locked with a passphrase (AES-256-GCM, PBKDF2-SHA256 600,000 rounds). Export asks for the passphrase twice, import once.
 - **Single-File JSON Backup & Restore**: Export and import playlists, favourites, saved queue, settings, EQ curves, and listening history from **Settings -> BACKUP & DATA** (compatible with legacy backups).
 - **Last.fm & Libre.fm Scrobbling**: Session auth, Now Playing updates, configurable duration/delay thresholds, primary-artist stripping, and persistent offline outbox retry queue.
 - **Home-Screen Widgets & Quick Settings Tile**: **juni Bar (4×1/4×2)** and **juni Compact (2×2)** home widgets plus a **Quick Settings Tile** to resume/pause your last queue without opening the app.
@@ -56,3 +57,10 @@ Configure these repository secrets in **Settings -> Secrets and variables -> Act
 - `RELEASE_KEY_PASSWORD` (or `KEY_PASSWORD`)
 - `LASTFM_API_KEY` *(optional, enables bundled Last.fm scrobbling)*
 - `LASTFM_SECRET` *(optional)*
+
+## Cloud mode (Backblaze B2 / Tigris / Storj / Cloudflare)
+
+On first launch juni asks whether your music is on this phone or in the cloud. For the cloud, index
+the folder with `tools/lib.py` (Termux), upload it with rclone, and connect with a Backblaze B2 key, Tigris or Storj access keys or a
+Cloudflare Worker (`tools/worker.js`). Details are in `tools/CLOUD.md`. Thumbnails are now 256 px
+(JPEG q88, 8-bit colour); the first launch after updating re-reads covers once to rebuild them.

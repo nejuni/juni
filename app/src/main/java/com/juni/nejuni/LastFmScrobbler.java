@@ -157,6 +157,12 @@ final class LastFmScrobbler {
         registerNetworkCallback();
     }
 
+    /** Re-reads the saved login and settings after a restore replaced the preference file. */
+    static synchronized void reloadConfig(Context c) {
+        init(c);
+        loadConfig();
+    }
+
     static synchronized Config config(Context c) {
         init(c);
         return cfg;
