@@ -39,7 +39,27 @@ final class LyricsView extends View {
         void onSeekToLine(long timeMs);
     }
 
+    interface ControlsListener {
+        boolean areControlsOpen();
+
+        void onRevealControls();
+
+        void onHideControls();
+
+        void onUserActivity();
+    }
+
     private static final long BROWSE_HOLD_MS = 2800L;
+    private static final float TAP_SLOP_FACTOR = 2.5f;
+    private static final float CONTROLS_SCROLL_SLOP_DP = 20f;
+    private static final float GAP_ROW_HEIGHT_DP = 40f;
+    private static final float GAP_ROW_SPACING_DP = 16f;
+    private static final float GAP_DOT_SIZE_DP = 13f;
+    private static final float GAP_DOT_GAP_DP = 5f;
+    private static final float GAP_DOT_REST = 0.25f;
+    private static final float GAP_REST_SCALE = 0.76f;
+    private static final float GAP_OPEN_MS = 400f;
+    private static final float GAP_CLOSE_MS = 350f;
     private static final float UNSUNG_ALPHA = 0.45f;
     private static final float BROWSING_ALPHA = 0.80f;
     private static final float INACTIVE_SCALE = 0.98f;
@@ -53,6 +73,8 @@ final class LyricsView extends View {
     private static final float BACKING_ALPHA = 0.72f;
     private static final float[] FALLOFF_ALPHA = {1.0f, 0.74f, 0.60f, 0.48f, 0.40f, 0.34f};
     private static final float[] FALLOFF_BLUR_DP = {0f, 0.9f, 1.0f, 1.6f, 2.2f, 2.2f};
+    private static final android.view.animation.PathInterpolator LYRIC_EASING =
+            new android.view.animation.PathInterpolator(0.41f, 0f, 0.12f, 0.99f);
 
     private final float d, sp;
     private final float glowRoomPx, wipeFeatherPx, wordRisePx, emPx;
@@ -90,17 +112,30 @@ final class LyricsView extends View {
     private boolean playing;
     private boolean blurEnabled = true;
     private SeekListener seekListener;
+    private ControlsListener controlsListener;
+    private final float tapSlopPx;
+    private final float controlsScrollSlopPx;
+    private final float gapFullH;
+    private float controlsTravel;
+    private float downX, downY;
+    private boolean interceptingRevealTap;
+    private boolean revealTapDragged;
 
     private final ArrayList<StaticLayout> layouts = new ArrayList<>();
     private final ArrayList<StaticLayout> bgLayouts = new ArrayList<>();
     private final ArrayList<Integer> ys = new ArrayList<>();
     private final ArrayList<Integer> heights = new ArrayList<>();
     private final ArrayList<Integer> leadHeights = new ArrayList<>();
+    private int layoutTopPad;
+    private int layoutBottomPad;
+    private int layoutRowSpacing;
     private float[] animAlpha = new float[0];
     private float[] animScale = new float[0];
     private float[] animBlur = new float[0];
     private float[] animStagger = new float[0];
     private float[] animBgOpen = new float[0];
+    private float[] gapLin = new float[0];
+    private float[] gapSwell = new float[0];
 
     private int totalH;
     private int measuredW;
@@ -118,6 +153,9 @@ final class LyricsView extends View {
         super(c);
         d = c.getResources().getDisplayMetrics().density;
         sp = c.getResources().getDisplayMetrics().scaledDensity;
+        tapSlopPx = android.view.ViewConfiguration.get(c).getScaledTouchSlop() * TAP_SLOP_FACTOR;
+        controlsScrollSlopPx = CONTROLS_SCROLL_SLOP_DP * d;
+        gapFullH = (GAP_ROW_HEIGHT_DP + GAP_ROW_SPACING_DP) * d;
         glowRoomPx = GLOW_ROOM_DP * d;
         wipeFeatherPx = WIPE_FEATHER_DP * d;
         wordRisePx = WORD_RISE_DP * d;
@@ -158,17 +196,23 @@ final class LyricsView extends View {
             @Override
             public boolean onSingleTapUp(MotionEvent e) {
                 pressedIdx = -1;
+                if (controlsListener != null && !controlsListener.areControlsOpen() && e.getY() >= getHeight() * 0.5f) {
+                    controlsListener.onRevealControls();
+                    return true;
+                }
                 if (!data.synced || data.lines.isEmpty() || seekListener == null) return false;
                 float hitY = e.getY() + scrollY;
                 for (int i = 0; i < data.lines.size(); i++) {
                     int top = ys.get(i);
                     int bot = top + heights.get(i);
+                    if (heights.get(i) <= 0) continue;
                     if (hitY >= top - 8 * d && hitY <= bot + 8 * d) {
                         Lyrics.Line line = data.lines.get(i);
                         autoFollow = true;
                         browseUntilElapsed = 0L;
                         lastActiveIdx = -2;
                         seekListener.onSeekToLine(line.timeMs);
+                        if (controlsListener != null) controlsListener.onUserActivity();
                         invalidate();
                         return true;
                     }
@@ -180,6 +224,10 @@ final class LyricsView extends View {
 
     void setSeekListener(SeekListener l) {
         seekListener = l;
+    }
+
+    void setControlsListener(ControlsListener l) {
+        controlsListener = l;
     }
 
     void setBlurEnabled(boolean enabled) {
@@ -276,6 +324,8 @@ final class LyricsView extends View {
         animBlur = new float[n];
         animStagger = new float[n];
         animBgOpen = new float[n];
+        gapLin = new float[n];
+        gapSwell = new float[n];
 
         int w = getWidth();
         if (w <= 0 || n == 0) return;
@@ -283,9 +333,10 @@ final class LyricsView extends View {
         int padX = Math.round(24 * d);
         int innerInset = Math.round(glowRoomPx);
         int textW = Math.max(Math.round(80 * d), w - padX * 2 - innerInset * 2);
-        int topPad = Math.round(getHeight() > 0 ? Math.min(112 * d, getHeight() * 0.22f) : 48 * d);
-        int rowSpacing = Math.round(14 * d);
-        int y = topPad;
+        layoutTopPad = Math.round(getHeight() > 0 ? Math.min(112 * d, getHeight() * 0.22f) : 48 * d);
+        layoutRowSpacing = Math.round(14 * d);
+        layoutBottomPad = Math.round(getHeight() > 0 ? Math.max(80 * d, getHeight() * 0.45f) : 120 * d);
+        int activeNow = data.synced ? Lyrics.activeIndex(data, currentClockMs()) : -1;
 
         for (int i = 0; i < n; i++) {
             Lyrics.Line line = data.lines.get(i);
@@ -294,7 +345,10 @@ final class LyricsView extends View {
             StaticLayout sl = null;
             StaticLayout bgSl = null;
             if (line.isGap) {
-                leadH = Math.round(40 * d);
+                float open = (i == activeNow) ? 1f : 0f;
+                gapLin[i] = open;
+                gapSwell[i] = open;
+                leadH = Math.round(gapFullH * open);
                 totalRowH = leadH;
             } else {
                 Layout.Alignment align = (line.rightAligned ^ line.rtl)
@@ -317,25 +371,40 @@ final class LyricsView extends View {
             }
             layouts.add(sl);
             bgLayouts.add(bgSl);
-            ys.add(y);
+            ys.add(0);
             leadHeights.add(leadH);
             heights.add(totalRowH);
-            y += totalRowH + rowSpacing;
             animAlpha[i] = FALLOFF_ALPHA[FALLOFF_ALPHA.length - 1];
             animScale[i] = INACTIVE_SCALE;
             animBlur[i] = 0f;
             animBgOpen[i] = 0f;
         }
-        int bottomPad = Math.round(getHeight() > 0 ? Math.max(80 * d, getHeight() * 0.45f) : 120 * d);
-        totalH = y + bottomPad;
+        recomputePositions();
         if (data.synced) {
-            int idx = Lyrics.activeIndex(data, currentClockMs());
-            if (idx >= 0) {
-                lastActiveIdx = idx;
-                targetScrollY = focusYFor(idx);
+            if (activeNow >= 0) {
+                lastActiveIdx = activeNow;
+                targetScrollY = focusYFor(activeNow);
                 scrollY = targetScrollY;
             }
         }
+    }
+
+    private void recomputePositions() {
+        int n = data.lines.size();
+        if (n == 0 || ys.size() != n) return;
+        int y = layoutTopPad;
+        for (int i = 0; i < n; i++) {
+            ys.set(i, y);
+            if (data.lines.get(i).isGap) {
+                int gh = Math.round(gapFullH * gapSwell[i]);
+                leadHeights.set(i, gh);
+                heights.set(i, gh);
+                y += gh; // collapses cleanly to 0px when inactive — zero blank hole
+            } else {
+                y += heights.get(i) + layoutRowSpacing;
+            }
+        }
+        totalH = y + layoutBottomPad;
     }
 
     @Override
@@ -346,53 +415,119 @@ final class LyricsView extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent ev) {
-        if (data.lines.isEmpty()) return super.onTouchEvent(ev);
-        detector.onTouchEvent(ev);
+        if (data.lines.isEmpty()) {
+            if (controlsListener != null && !controlsListener.areControlsOpen()
+                    && ev.getActionMasked() == MotionEvent.ACTION_UP && ev.getY() >= getHeight() * 0.5f) {
+                controlsListener.onRevealControls();
+                return true;
+            }
+            return super.onTouchEvent(ev);
+        }
+        int action = ev.getActionMasked();
+        boolean controlsClosed = controlsListener != null && !controlsListener.areControlsOpen();
+
+        // BitChord revealLyricsControlsOnTap: when controls are away, a lower-half tap brings them back
+        // instead of seeking a line; dragging past 2.5 * touchSlop turns into a normal scroll.
+        if (action == MotionEvent.ACTION_DOWN) {
+            downX = ev.getX();
+            downY = ev.getY();
+            controlsTravel = 0f;
+            interceptingRevealTap = controlsClosed && ev.getY() >= getHeight() * 0.5f;
+            revealTapDragged = false;
+            if (!scroller.isFinished()) scroller.abortAnimation();
+            dragging = true;
+            autoFollow = false;
+            browseUntilElapsed = SystemClock.elapsedRealtime() + BROWSE_HOLD_MS;
+            lastTouchY = ev.getY();
+            pressedIdx = interceptingRevealTap ? -1 : hitRow(ev.getY() + scrollY);
+            if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+            if (velocity == null) velocity = VelocityTracker.obtain();
+            velocity.addMovement(ev);
+            if (!interceptingRevealTap) detector.onTouchEvent(ev);
+            invalidate();
+            return true;
+        }
+
         if (velocity == null) velocity = VelocityTracker.obtain();
         velocity.addMovement(ev);
 
-        switch (ev.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                if (!scroller.isFinished()) scroller.abortAnimation();
-                dragging = true;
-                autoFollow = false;
-                browseUntilElapsed = SystemClock.elapsedRealtime() + BROWSE_HOLD_MS;
-                lastTouchY = ev.getY();
-                pressedIdx = hitRow(ev.getY() + scrollY);
-                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
-                invalidate();
-                return true;
-            case MotionEvent.ACTION_MOVE:
-                float dy = lastTouchY - ev.getY();
-                lastTouchY = ev.getY();
-                if (Math.abs(dy) > 3 * d) pressedIdx = -1;
-                scrollY = clampScroll(scrollY + dy);
-                targetScrollY = scrollY;
-                browseUntilElapsed = SystemClock.elapsedRealtime() + BROWSE_HOLD_MS;
-                invalidate();
-                return true;
-            case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_CANCEL:
-                dragging = false;
-                pressedIdx = -1;
-                velocity.computeCurrentVelocity(1000);
-                int vy = (int) -velocity.getYVelocity();
-                velocity.recycle();
-                velocity = null;
-                int max = Math.max(0, totalH - getHeight());
-                scroller.fling(0, Math.round(scrollY), 0, vy, 0, 0, 0, max);
-                browseUntilElapsed = SystemClock.elapsedRealtime() + BROWSE_HOLD_MS;
+        if (action == MotionEvent.ACTION_MOVE) {
+            float curX = ev.getX(), curY = ev.getY();
+            float dist = (float) Math.hypot(curX - downX, curY - downY);
+            if (interceptingRevealTap) {
+                if (dist > tapSlopPx || ev.getPointerCount() > 1) {
+                    revealTapDragged = true;
+                } else {
+                    lastTouchY = curY;
+                    return true;
+                }
+            } else {
+                detector.onTouchEvent(ev);
+            }
+            float availY = curY - lastTouchY; // >0 finger moving DOWN (scroll back), <0 finger moving UP (scroll forward)
+            lastTouchY = curY;
+            if (Math.abs(availY) > 3 * d) pressedIdx = -1;
+            scrollY = clampScroll(scrollY - availY);
+            targetScrollY = scrollY;
+            browseUntilElapsed = SystemClock.elapsedRealtime() + BROWSE_HOLD_MS;
+
+            // BitChord rememberPlayerControlsOnScroll (CONTROLS_SCROLL_SLOP = 20dp):
+            // finger UP (availY < 0, reading forward) -> HIDE; finger DOWN (availY > 0, scrolling back) -> REVEAL
+            if (controlsListener != null && availY != 0f) {
+                if (controlsTravel != 0f && (controlsTravel > 0f) != (availY > 0f)) {
+                    controlsTravel = 0f;
+                }
+                controlsTravel += availY;
+                if (controlsTravel <= -controlsScrollSlopPx) {
+                    controlsTravel = 0f;
+                    controlsListener.onHideControls();
+                } else if (controlsTravel >= controlsScrollSlopPx) {
+                    controlsTravel = 0f;
+                    controlsListener.onRevealControls();
+                }
+            }
+            invalidate();
+            return true;
+        }
+
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            dragging = false;
+            pressedIdx = -1;
+            if (action == MotionEvent.ACTION_UP && interceptingRevealTap && !revealTapDragged) {
+                interceptingRevealTap = false;
+                if (velocity != null) {
+                    velocity.recycle();
+                    velocity = null;
+                }
                 if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
-                postInvalidateOnAnimation();
+                if (controlsListener != null) controlsListener.onRevealControls();
+                invalidate();
                 return true;
+            }
+            if (!interceptingRevealTap) {
+                detector.onTouchEvent(ev);
+            }
+            interceptingRevealTap = false;
+            velocity.computeCurrentVelocity(1000);
+            int vy = (int) -velocity.getYVelocity();
+            velocity.recycle();
+            velocity = null;
+            int max = Math.max(0, totalH - getHeight());
+            scroller.fling(0, Math.round(scrollY), 0, vy, 0, 0, 0, max);
+            browseUntilElapsed = SystemClock.elapsedRealtime() + BROWSE_HOLD_MS;
+            if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
+            postInvalidateOnAnimation();
+            return true;
         }
         return true;
     }
 
     private int hitRow(float hitY) {
         for (int i = 0; i < data.lines.size(); i++) {
+            int h = heights.get(i);
+            if (h <= 0) continue;
             int top = ys.get(i);
-            int bot = top + heights.get(i);
+            int bot = top + h;
             if (hitY >= top - 6 * d && hitY <= bot + 6 * d) return i;
         }
         return -1;
@@ -448,6 +583,30 @@ final class LyricsView extends View {
         boolean browsing = !autoFollow;
         boolean blurSupported = blurEnabled && Build.VERSION.SDK_INT >= 28; // Hardware Canvas supports BlurMaskFilter on text from API 28+
 
+        // Animate instrumental break heights FIRST so inactive gaps collapse cleanly to 0dp (no blank hole)
+        boolean gapChanged = false;
+        float dtMs = dt * 1000f;
+        for (int i = 0; i < data.lines.size(); i++) {
+            if (!data.lines.get(i).isGap) continue;
+            float target = (data.synced && i == activeIdx) ? 1f : 0f;
+            float cur = gapLin[i];
+            if (cur != target) {
+                float step = dtMs / (target > cur ? GAP_OPEN_MS : GAP_CLOSE_MS);
+                float next = target > cur ? Math.min(target, cur + step) : Math.max(target, cur - step);
+                gapLin[i] = next;
+                gapSwell[i] = LYRIC_EASING.getInterpolation(next);
+                gapChanged = true;
+                needsMoreFrames = true;
+            }
+        }
+        if (gapChanged) {
+            recomputePositions();
+            if (autoFollow && activeIdx >= 0 && activeIdx < ys.size()) {
+                targetScrollY = focusYFor(activeIdx);
+            }
+            scrollY = clampScroll(scrollY);
+        }
+
         cv.save();
         cv.translate(padX + glowRoomPx, -scrollY);
 
@@ -497,17 +656,13 @@ final class LyricsView extends View {
             }
 
             if (line.isGap) {
-                boolean activeGap = (i == activeIdx);
-                float gapTarget = activeGap ? 1f : 0f;
-                if (Math.abs(animBgOpen[i] - gapTarget) > 0.01f) {
-                    animBgOpen[i] += (gapTarget - animBgOpen[i]) * settleK;
-                    needsMoreFrames = true;
-                } else {
-                    animBgOpen[i] = gapTarget;
-                }
-                if (animBgOpen[i] > 0.02f) {
-                    drawGapDots(cv, line, pos, top + leadHeights.get(i) / 2f, w - (padX + glowRoomPx) * 2f, animBgOpen[i]);
-                    if (playing && activeGap) needsMoreFrames = true;
+                float swell = gapSwell[i];
+                if (swell > 0.01f && lh > 0) {
+                    cv.save();
+                    cv.clipRect(-glowRoomPx, top, w, top + lh);
+                    drawGapDots(cv, line, pos, top + lh / 2f, w - (padX + glowRoomPx) * 2f, swell, animAlpha[i]);
+                    cv.restore();
+                    if (playing && i == activeIdx) needsMoreFrames = true;
                 }
                 continue;
             }
@@ -583,21 +738,21 @@ final class LyricsView extends View {
         if (needsMoreFrames) postInvalidateOnAnimation();
     }
 
-    private void drawGapDots(Canvas cv, Lyrics.Line line, long posMs, float cy, float availW, float openFrac) {
-        long span = Math.max(1000L, line.endMs - line.timeMs);
-        float prog = Math.max(0f, Math.min(1f, (posMs - line.timeMs) / (float) span));
-        float dotDia = 13f * d * openFrac;
+    private void drawGapDots(Canvas cv, Lyrics.Line line, long posMs, float cy, float availW, float swell, float lineAlpha) {
+        long until = line.endMs;
+        long span = Math.max(1L, until - line.timeMs);
+        float through = posMs <= line.timeMs ? 0f : (posMs >= until ? 1f : Math.max(0f, Math.min(1f, (posMs - line.timeMs) / (float) span)));
+        float grow = GAP_REST_SCALE + (1f - GAP_REST_SCALE) * swell;
+        float dotDia = GAP_DOT_SIZE_DP * d * grow;
         float dotR = dotDia * 0.5f;
-        float gap = 18f * d;
-        float startX = line.rightAligned ? (availW - gap * 2f - dotR) : dotR;
-        float lift = (1f - openFrac) * 4f * d;
+        float stride = (GAP_DOT_SIZE_DP + GAP_DOT_GAP_DP) * d * grow;
+        float startX = line.rightAligned ? (availW - stride * 2f - dotR) : dotR;
+        float overallAlpha = lineAlpha * swell;
         for (int k = 0; k < 3; k++) {
-            float t = Math.max(0f, Math.min(1f, prog * 3f - k));
-            float smoothT = t * t * (3f - 2f * t);
-            float alpha = (0.25f + 0.72f * smoothT) * openFrac;
-            float r = dotR * (0.76f + 0.30f * smoothT);
-            dotPaint.setAlpha(Math.round(alpha * 255f));
-            cv.drawCircle(startX + k * gap, cy - lift, r, dotPaint);
+            float lit = Math.max(0f, Math.min(1f, through * 3f - k));
+            float dotAlpha = (GAP_DOT_REST + (1f - GAP_DOT_REST) * lit) * overallAlpha;
+            dotPaint.setAlpha(Math.round(Math.max(0f, Math.min(1f, dotAlpha)) * 255f));
+            cv.drawCircle(startX + k * stride, cy, dotR, dotPaint);
         }
     }
 

@@ -28,7 +28,7 @@ import java.util.regex.Pattern;
  * - Parses standard LRC, Enhanced A2 word-synced LRC (<mm:ss.xx>), instrumental gaps, duet alignment, RTL, and plain text.
  */
 final class Lyrics {
-    static final long MIN_GAP_MS = 5_000L;
+    static final long MIN_GAP_MS = 4_000L;
     private static final int MAX_TAG_BYTES = 16 * 1024 * 1024;
     private static final int MAX_LRC_BYTES = 2 * 1024 * 1024;
     private static final int MAX_PLAIN_LINES = 2_000;

@@ -295,15 +295,19 @@ public class MainActivity extends Activity {
     View lyTopScrim, lyBotScrim, lyTopSolid, lyBotSolid;
     LinearLayout lyStrip;
     boolean lyShown = true;
-    boolean lyTouchOnControls, lySwipeHandled;
-    float lyDownX, lyDownY;
     int lyPrevPage = -1;
-    static final long LY_HIDE_MS = 3000L;
+    static final long LY_HIDE_MS = 5000L;
+    static final int LY_ANIM_MS = 420;
     static final int LY_STRIP_DROP = 28;   // dp the Lyrics song strip sits below the very top
-    static final PathInterpolator LY_EASING = new PathInterpolator(0.41f, 0f, 0.12f, 0.99f);
+    static final PathInterpolator LY_EASING = new PathInterpolator(0.4f, 0f, 0.2f, 1f);
     final Runnable lyHideRun = new Runnable() {
         @Override
         public void run() {
+            if (!queueOpen || playerPage != PAGE_LYRICS || !lyShown) return;
+            if ((pSeek != null && pSeek.isDragging()) || (pVolume != null && pVolume.isDragging())) {
+                h.postDelayed(this, 500L);
+                return;
+            }
             setLyricsChrome(false);
         }
     };
@@ -2930,11 +2934,20 @@ public class MainActivity extends Activity {
         setLibrarySearch(!librarySearchVisible());
     }
 
-    // ------------------------------------------------------------------ Lyrics: auto-hiding controls
-    // On the Lyrics page the top strip, the transport deck, the dock and the search button fade out after 3 s so the
-    // lyrics fill the whole screen; touching / scrolling the lyrics brings them back for another 3 s.
+    // ------------------------------------------------------------------ Lyrics: BitChord-matching controls
+    // Matches NowPlayingScreen.kt + PlayerLyrics.kt + LyricsControlsGesture.kt:
+    // - Opens with controls visible; auto-hides after 5s idle (paused while scrubbing seek/volume).
+    // - Scroll forward (finger UP >= 20dp) hides controls; scroll back (finger DOWN >= 20dp) reveals them.
+    // - While controls are hidden, tapping the lower half of the lyrics reveals them instead of seeking.
+    // - Controls slide/fade with 420ms FastOutSlowInEasing matching SlidingPlayerDeck.
     View[] lyChromeViews() {
         return new View[]{lyStrip, playerBottom, dockBar, searchFab, lyTopScrim, lyBotScrim};
+    }
+
+    void resetLyricsIdleTimer() {
+        if (!queueOpen || playerPage != PAGE_LYRICS || !lyShown) return;
+        h.removeCallbacks(lyHideRun);
+        h.postDelayed(lyHideRun, LY_HIDE_MS);
     }
 
     void lyricsChromeStart() {
@@ -2966,26 +2979,38 @@ public class MainActivity extends Activity {
 
     void setLyricsChrome(final boolean show) {
         if (!queueOpen || playerPage != PAGE_LYRICS) return;
-        if (lyShown == show) return;
+        if (lyShown == show) {
+            if (show) resetLyricsIdleTimer();
+            return;
+        }
         lyShown = show;
+        h.removeCallbacks(lyHideRun);
+        if (show) {
+            h.postDelayed(lyHideRun, LY_HIDE_MS);
+        }
         for (final View v : lyChromeViews()) {
             if (v == null) continue;
             v.animate().cancel();
             boolean topEl = v == lyStrip || v == lyTopScrim;
-            float hiddenShift = topEl ? -dp(10) : dp(16);
+            float shift = topEl ? -dp(24) : dp(36);
             if (show) {
                 if (v.getVisibility() != View.VISIBLE) {
                     v.setAlpha(0f);
-                    v.setTranslationY(hiddenShift);
+                    v.setTranslationY(shift);
                     v.setVisibility(View.VISIBLE);
                 }
-                v.animate().alpha(1f).translationY(0f).setDuration(280).setInterpolator(LY_EASING).start();
+                v.animate().alpha(1f).translationY(0f)
+                        .setDuration(LY_ANIM_MS)
+                        .setInterpolator(LY_EASING)
+                        .start();
             } else {
-                v.animate().alpha(0f).translationY(hiddenShift).setDuration(300).setInterpolator(LY_EASING)
+                v.animate().alpha(0f).translationY(shift)
+                        .setDuration(LY_ANIM_MS)
+                        .setInterpolator(LY_EASING)
                         .withEndAction(new Runnable() {
                             @Override
                             public void run() {
-                                if (!lyShown) v.setVisibility(View.INVISIBLE);   // INVISIBLE keeps the layout, and drops touches
+                                if (!lyShown) v.setVisibility(View.INVISIBLE);
                             }
                         }).start();
             }
@@ -2993,48 +3018,18 @@ public class MainActivity extends Activity {
     }
 
     void lyricsChromeTouch(MotionEvent ev) {
-        if (!queueOpen || playerPage != PAGE_LYRICS || settingsOpen || historyOpen) return;
-        int a = ev.getActionMasked();
+        if (!queueOpen || playerPage != PAGE_LYRICS || settingsOpen || historyOpen || !lyShown) return;
         float rx = ev.getRawX(), ry = ev.getRawY();
-        if (a == MotionEvent.ACTION_DOWN) {
-            lyDownX = rx;
-            lyDownY = ry;
-            lySwipeHandled = false;
-            lyTouchOnControls = lyShown && (touchInView(playerBottom, rx, ry)
-                    || touchInView(dockBar, rx, ry)
-                    || touchInView(lyStrip, rx, ry)
-                    || touchInView(searchFab, rx, ry));
-            if (lyTouchOnControls) {
-                h.removeCallbacks(lyHideRun);
-            }
-        } else if (a == MotionEvent.ACTION_MOVE) {
-            if (lyTouchOnControls) {
-                h.removeCallbacks(lyHideRun);
-                return;
-            }
-            if (!lySwipeHandled) {
-                float dx = rx - lyDownX;
-                float dy = ry - lyDownY;
-                if (Math.abs(dy) > dp(24) && Math.abs(dy) > Math.abs(dx) * 1.3f) {
-                    lySwipeHandled = true;
-                    if (dy < 0) {
-                        // Finger swiping UP reveals controls smoothly + resets 3s auto-hide
-                        h.removeCallbacks(lyHideRun);
-                        setLyricsChrome(true);
-                        h.postDelayed(lyHideRun, LY_HIDE_MS);
-                    } else {
-                        // Finger swiping DOWN hides controls immediately
-                        h.removeCallbacks(lyHideRun);
-                        setLyricsChrome(false);
-                    }
-                }
-            }
+        boolean onControls = touchInView(playerBottom, rx, ry)
+                || touchInView(dockBar, rx, ry)
+                || touchInView(lyStrip, rx, ry)
+                || touchInView(searchFab, rx, ry);
+        if (!onControls) return;
+        int a = ev.getActionMasked();
+        if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_MOVE) {
+            h.removeCallbacks(lyHideRun);
         } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
-            if (lyTouchOnControls || lyShown) {
-                h.removeCallbacks(lyHideRun);
-                h.postDelayed(lyHideRun, LY_HIDE_MS);
-            }
-            lyTouchOnControls = false;
+            resetLyricsIdleTimer();
         }
     }
 
@@ -3694,6 +3689,27 @@ public class MainActivity extends Activity {
             public void onSeekToLine(long timeMs) {
                 Player.seekTo((int) timeMs);
                 if (Player.paused) Player.resume();
+            }
+        });
+        lyricsView.setControlsListener(new LyricsView.ControlsListener() {
+            @Override
+            public boolean areControlsOpen() {
+                return lyShown;
+            }
+
+            @Override
+            public void onRevealControls() {
+                setLyricsChrome(true);
+            }
+
+            @Override
+            public void onHideControls() {
+                setLyricsChrome(false);
+            }
+
+            @Override
+            public void onUserActivity() {
+                resetLyricsIdleTimer();
             }
         });
         lyricsView.setVisibility(View.GONE);   // added to qStack (full height, behind the controls)
