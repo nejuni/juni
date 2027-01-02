@@ -93,18 +93,26 @@ final class LibScanner implements Runnable {
                 } catch (InterruptedException ignored) {
                 }
             }
+            boolean cloud = CloudSource.cloudMode(ctx);
             if (wipe) {
-                db.delete("songs", null, null);
-                ArtCache.clearDisk();
+                db.delete("songs", cloud ? "doc LIKE 'cloud:%'" : "doc NOT LIKE 'cloud:%'", null);
+                long remaining = 0;
+                Cursor rc = db.rawQuery("SELECT COUNT(*) FROM songs", null);
+                try {
+                    if (rc.moveToFirst()) remaining = rc.getLong(0);
+                } finally {
+                    rc.close();
+                }
+                if (remaining == 0) ArtCache.clearDisk();
             }
-            if (CloudSource.cloudMode(ctx)) {
+            if (cloud) {
                 CloudSource.sync(ctx, db, this);
                 return;
             }
-            db.execSQL("UPDATE songs SET seen=0");
+            db.execSQL("UPDATE songs SET seen=0 WHERE doc NOT LIKE 'cloud:%'");
             walk();
             if (cancel) return;
-            db.execSQL("DELETE FROM songs WHERE seen=0");
+            db.execSQL("DELETE FROM songs WHERE seen=0 AND doc NOT LIKE 'cloud:%'");
             readTags();
         } catch (Throwable ignored) {
         } finally {
@@ -222,7 +230,7 @@ final class LibScanner implements Runnable {
 
     private void readTags() {
         long[] ids;
-        Cursor c = db.rawQuery("SELECT _id FROM songs WHERE meta=0", null);
+        Cursor c = db.rawQuery("SELECT _id FROM songs WHERE meta=0 AND doc NOT LIKE 'cloud:%'", null);
         try {
             ids = new long[c.getCount()];
             int i = 0;

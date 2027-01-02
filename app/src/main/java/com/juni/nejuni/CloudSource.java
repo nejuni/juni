@@ -815,6 +815,7 @@ final class CloudSource {
     // ------------------------------------------------------------------ library sync
 
     static boolean shouldAutoSync() {
+        if (BatterySaver.pauseCloud()) return false;
         return System.currentTimeMillis() - lastSyncDone > AUTO_SYNC_GAP_MS;
     }
 
@@ -889,7 +890,7 @@ final class CloudSource {
         sc.total = n;
 
         LinkedHashMap<String, String[]> art = new LinkedHashMap<>();   // album key -> {thumb, cover}
-        db.execSQL("UPDATE songs SET seen=0");
+        db.execSQL("UPDATE songs SET seen=0 WHERE doc LIKE 'cloud:%'");
         HashSet<String> parked = new HashSet<>(sp(ctx).getStringSet(P_PARKED_FAVS, new HashSet<String>()));
         db.beginTransaction();
         try {
@@ -972,13 +973,13 @@ final class CloudSource {
         }
         if (sc.cancel) return;
         // remember favourites that are about to leave the list (account switched off), restore returning ones
-        Cursor fav = db.rawQuery("SELECT doc FROM songs WHERE seen=0 AND fav=1", null);
+        Cursor fav = db.rawQuery("SELECT doc FROM songs WHERE seen=0 AND fav=1 AND doc LIKE 'cloud:%'", null);
         try {
             while (fav.moveToNext()) parked.add(fav.getString(0));
         } finally {
             fav.close();
         }
-        db.execSQL("DELETE FROM songs WHERE seen=0");
+        db.execSQL("DELETE FROM songs WHERE seen=0 AND doc LIKE 'cloud:%'");
         for (Iterator<String> it = parked.iterator(); it.hasNext(); ) {
             String doc = it.next();
             if (!route.containsKey(doc.substring(DOC.length()))) continue;

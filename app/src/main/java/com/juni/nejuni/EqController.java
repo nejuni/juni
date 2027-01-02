@@ -122,8 +122,8 @@ final class EqController {
                 }, "rg-scan").start();
             }
         }
-        if (enabled || loudnessEnabled) {
-            ensureEffects(enabled);
+        if (enabled || (loudnessEnabled && !BatterySaver.noDsp())) {
+            ensureEffects(enabled && !BatterySaver.noDsp());
             applyAll();
         }
     }
@@ -173,11 +173,20 @@ final class EqController {
         }
     }
 
+    static synchronized void reapply() {
+        if (sessionId <= 0) return;
+        if (!BatterySaver.noDsp() && (enabled || loudnessEnabled)) {
+            ensureEffects(enabled);
+        }
+        applyAll();
+    }
+
     private static void applyLoudnessOnly() {
         if (loudness == null) return;
         try {
+            boolean on = loudnessEnabled && !BatterySaver.noDsp();
             loudness.setTargetGain(loudnessTargetMb);
-            loudness.setEnabled(loudnessEnabled);
+            loudness.setEnabled(on);
         } catch (Exception ignored) {
         }
     }
@@ -242,10 +251,12 @@ final class EqController {
     }
 
     private static void applyAll() {
+        boolean bypass = BatterySaver.noDsp();
         try {
             if (eq != null) {
-                eq.setEnabled(enabled);
-                if (enabled) {
+                boolean eqOn = enabled && !bypass;
+                eq.setEnabled(eqOn);
+                if (eqOn) {
                     if (selectedPreset >= 0 && selectedPreset < eq.getNumberOfPresets()) {
                         eq.usePreset((short) selectedPreset);
                         for (short i = 0; i < numBands; i++) {
@@ -260,8 +271,9 @@ final class EqController {
                 }
             }
             if (bass != null) {
-                bass.setEnabled(enabled && bassStrength > 0);
-                if (enabled && bass.getStrengthSupported()) {
+                boolean bassOn = enabled && !bypass && bassStrength > 0;
+                bass.setEnabled(bassOn);
+                if (bassOn && bass.getStrengthSupported()) {
                     bass.setStrength((short) bassStrength);
                 }
             }

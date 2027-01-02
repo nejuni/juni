@@ -141,6 +141,8 @@ final class MediaWidgetProvider {
     /** Keep widget bitmaps bounded <= 220px to stay comfortably under RemoteViews binder limits. */
     private static Bitmap widgetArt(Context c, Snapshot snap) {
         if (!snap.hasTrack) return null;
+        BatterySaver.load(c);
+        if (BatterySaver.blackArt()) return ArtCache.blackBitmap();
         try {
             Bitmap bm = ArtCache.cachedHero(snap.uri);
             if (bm != null && !bm.isRecycled()) {

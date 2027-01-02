@@ -808,8 +808,19 @@ public final class PlayerService extends Service {
 
     // ------------------------------------------------------------------ session + notification
 
+    static void refreshNotifIfRunning() {
+        PlayerService s = inst;
+        if (s == null || !Player.active) return;
+        Player.Track t = Player.cur();
+        if (t == null) return;
+        s.lastHeroNotifUri = null;
+        s.updateSession(t, !Player.paused && s.prepared && s.mp != null && s.mp.isPlaying());
+        s.ensureForeground(t);
+    }
+
     private Bitmap art(final Player.Track t) {
         if (t == null) return null;
+        if (BatterySaver.blackArt()) return ArtCache.blackBitmap();
         Bitmap hero = ArtCache.cachedHero(t.uri);
         if (hero != null) return hero;
         if (t.uri != null && !t.uri.equals(lastHeroNotifUri)) {

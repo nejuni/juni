@@ -24,6 +24,15 @@ final class ArtCache {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static String heroUri;
     private static Bitmap heroBitmap;
+    private static Bitmap blackBm;
+
+    static synchronized Bitmap blackBitmap() {
+        if (blackBm == null || blackBm.isRecycled()) {
+            blackBm = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888);
+            blackBm.eraseColor(android.graphics.Color.BLACK);
+        }
+        return blackBm;
+    }
 
     static synchronized void init(Context c) {
         if (dir != null) return;
@@ -58,6 +67,11 @@ final class ArtCache {
     }
 
     static void load(final ImageView iv, final String key) {
+        if (BatterySaver.blackArt()) {
+            iv.setTag("bs_black");
+            iv.setImageBitmap(blackBitmap());
+            return;
+        }
         Object prevTag = iv.getTag();
         iv.setTag(key);
         if (key == null || key.isEmpty()) {
@@ -150,6 +164,10 @@ final class ArtCache {
     /** Asynchronous high-res cover loader for Notification, Lock Screen, and Widgets. */
     static void loadHeroBitmap(final Context ctx, final String uriString, final String fallbackKey, final BitmapCb cb) {
         if (cb == null) return;
+        if (BatterySaver.blackArt()) {
+            cb.onReady(blackBitmap());
+            return;
+        }
         Bitmap hit = cachedHero(uriString);
         if (hit != null) {
             cb.onReady(hit);
@@ -177,6 +195,11 @@ final class ArtCache {
 
     /** Loads a sharper cover (up to ~768-1535px) only for the single active Now-Playing track, keeping RAM bounded. */
     static void loadHero(final Context ctx, final ImageView iv, final String uriString, final String fallbackKey) {
+        if (BatterySaver.blackArt()) {
+            iv.setTag("bs_black");
+            iv.setImageBitmap(blackBitmap());
+            return;
+        }
         final String tag = uriString != null ? uriString : (fallbackKey != null ? fallbackKey : "");
         iv.setTag(tag);
         if (tag.isEmpty()) {

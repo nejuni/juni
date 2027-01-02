@@ -134,8 +134,9 @@ public class MainActivity extends Activity {
     static void applyTheme(int i) {
         themeIdx = Math.max(0, Math.min(TH.length - 1, i));
         int[] t = TH[themeIdx];
-        BG = amoledBg ? 0xFF000000 : t[0];
-        CARD = amoledBg ? 0xFF101010 : t[1];
+        boolean effAmoled = amoledBg || BatterySaver.forceAmoled();
+        BG = effAmoled ? 0xFF000000 : t[0];
+        CARD = effAmoled ? 0xFF101010 : t[1];
         FG = t[2];
         DIM = t[3];
         ACC = customAccent != 0 ? (0xFF000000 | customAccent) : t[4];
@@ -229,6 +230,8 @@ public class MainActivity extends Activity {
     boolean started, queueOpen, settingsOpen, historyOpen, cloudOpen, progTicking, showTotalDuration;
     boolean lyricsBlurEnabled = true;
     boolean keepLyricsAwake = true;
+    boolean batterySaverExpanded;
+    LinearLayout welcomeView;
     View lyTopFade, lyBotFade;
     int playerPage = PAGE_NOW;
     int dragPos = -1;
@@ -285,7 +288,7 @@ public class MainActivity extends Activity {
 
     TextView statsTv, countTv, sortTv, chip, empty, clearBtn;
     final IconView[] tabs = new IconView[5];
-    IconView plTab, qTab;
+    IconView plTab, qTab, settingsTab;
     FrameLayout qHeadFrame;
     FrameLayout qStack;            // player page stack: [lyrics layer + scrims] under [qMain controls]
     LinearLayout qMain;            // header + body + transport deck (transparent, above the lyrics layer)
@@ -335,6 +338,7 @@ public class MainActivity extends Activity {
         db = Db.get(this);
         am = getSystemService(AudioManager.class);
         prefs = getSharedPreferences("p", MODE_PRIVATE);
+        BatterySaver.load(this);
         amoledBg = prefs.getBoolean("amoledBg", false);
         customAccent = prefs.getInt("customAccent", 0);
         applyTheme(prefs.getInt("theme", 0));
@@ -342,6 +346,7 @@ public class MainActivity extends Activity {
         showTotalDuration = prefs.getBoolean("showTotalDur", false);
         lyricsBlurEnabled = prefs.getBoolean("lyricsBlur", true);
         keepLyricsAwake = prefs.getBoolean("keepLyricsAwake", true);
+        batterySaverExpanded = prefs.getBoolean("bsExpanded", false);
         for (int i = 0; i < 5; i++) sortIdx[i] = prefs.getInt("sort" + i, 0);
         String s = prefs.getString("tree", null);
         if (CloudSource.cloudMode(this)) {
@@ -368,9 +373,11 @@ public class MainActivity extends Activity {
         reload();
         loadStats();
         openQueue(PAGE_NOW);
+        updateWelcomeVisibility();
         handleExternalIntent(getIntent());
         if (tree != null && !LibScanner.running()
-                && (q1("SELECT COUNT(*) FROM songs") == 0 || q1("SELECT COUNT(*) FROM songs WHERE meta=0") > 0
+                && (q1("SELECT COUNT(*) FROM songs WHERE " + srcCond()) == 0
+                || q1("SELECT COUNT(*) FROM songs WHERE meta=0 AND " + srcCond()) > 0
                 || (CloudSource.cloudMode(this) && CloudSource.shouldAutoSync()))) {
             startScan();
         }
@@ -663,7 +670,9 @@ public class MainActivity extends Activity {
         int a = ev.getActionMasked();
         if (a == MotionEvent.ACTION_DOWN) {
             slDisarm();
-            if (cloudOpen || settingsOpen || historyOpen || slideBody == null || slideRoot == null) return false;
+            if (cloudOpen || settingsOpen || historyOpen
+                    || (welcomeView != null && welcomeView.getVisibility() == View.VISIBLE)
+                    || slideBody == null || slideRoot == null) return false;
             if (queueOpen) {
                 if (playerPage != PAGE_NOW && playerPage != PAGE_QUEUE) return false;
                 float rx = ev.getRawX(), ry = ev.getRawY();
@@ -934,7 +943,7 @@ public class MainActivity extends Activity {
     void showFolderPicker() {
         final ArrayList<String> names = new ArrayList<>();
         final ArrayList<String> labels = new ArrayList<>();
-        Cursor c = db.rawQuery("SELECT folder,COUNT(*) FROM songs WHERE folder IS NOT NULL GROUP BY folder COLLATE NOCASE ORDER BY folder COLLATE NOCASE", null);
+        Cursor c = db.rawQuery("SELECT folder,COUNT(*) FROM songs WHERE " + srcCond() + " AND folder IS NOT NULL GROUP BY folder COLLATE NOCASE ORDER BY folder COLLATE NOCASE", null);
         try {
             while (c.moveToNext()) {
                 names.add(c.getString(0));
@@ -1075,6 +1084,7 @@ public class MainActivity extends Activity {
                 Toast.LENGTH_LONG).show();
         if (cloudOpen) rebuildCloudRows();
         if (settingsOpen) rebuildSettingsRows();
+        updateWelcomeVisibility();
         reload();
         loadStats();
         updatePlayerUi();
@@ -1289,6 +1299,7 @@ public class MainActivity extends Activity {
         }
         if (cloudOpen) rebuildCloudRows();
         if (settingsOpen) rebuildSettingsRows();
+        updateWelcomeVisibility();
         reload();
         loadStats();
         updatePlayerUi();
@@ -1389,6 +1400,100 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ data
 
+    String srcCond() {
+        return CloudSource.cloudMode(this) ? "doc LIKE 'cloud:%'" : "doc NOT LIKE 'cloud:%'";
+    }
+
+    String srcCond(String alias) {
+        return CloudSource.cloudMode(this) ? alias + ".doc LIKE 'cloud:%'" : alias + ".doc NOT LIKE 'cloud:%'";
+    }
+
+    Uri savedLocalUri() {
+        String savedTreeStr = prefs.getString("tree", null);
+        if (savedTreeStr == null) return null;
+        try {
+            Uri cand = Uri.parse(savedTreeStr);
+            return hasPerm(cand) ? cand : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    void switchToLocal() {
+        Uri localUri = savedLocalUri();
+        if (localUri == null) {
+            pickFolder();
+            return;
+        }
+        if (CloudSource.cloudMode(this)) {
+            Player.clearQueue();
+            CloudSource.setLocal(this);
+            tree = localUri;
+            fArtist = null;
+            fAlbum = null;
+            fAlbumName = null;
+            fFolder = null;
+            fPlaylistId = -1;
+            fPlaylistName = null;
+            navStack.clear();
+            pendPos = 0;
+            pendOff = 0;
+            updateBack();
+            refreshUi();
+            reload();
+            loadStats();
+            updatePlayerUi();
+            if (q1("SELECT COUNT(*) FROM songs WHERE doc NOT LIKE 'cloud:%'") == 0) {
+                LibScanner.start(this, tree, db, false);
+                startTick();
+            }
+            if (cloudOpen) rebuildCloudRows();
+            if (settingsOpen) rebuildSettingsRows();
+            updateWelcomeVisibility();
+            Toast.makeText(this, "Switched to Local", Toast.LENGTH_SHORT).show();
+        } else {
+            if (settingsOpen || cloudOpen) Toast.makeText(this, "Already using Local", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    void switchToCloud() {
+        ArrayList<CloudSource.Cfg> accts = CloudSource.accounts(this);
+        if (accts.isEmpty()) {
+            openCloudDashboard();
+            return;
+        }
+        if (!CloudSource.cloudMode(this)) {
+            Player.clearQueue();
+            CloudSource.activate(this);
+            tree = CloudSource.SENTINEL;
+            CloudSource.warm(this);
+            fArtist = null;
+            fAlbum = null;
+            fAlbumName = null;
+            fFolder = null;
+            fPlaylistId = -1;
+            fPlaylistName = null;
+            navStack.clear();
+            pendPos = 0;
+            pendOff = 0;
+            updateBack();
+            refreshUi();
+            reload();
+            loadStats();
+            updatePlayerUi();
+            if (q1("SELECT COUNT(*) FROM songs WHERE doc LIKE 'cloud:%'") == 0) {
+                LibScanner.start(this, tree, db, false);
+                startTick();
+            }
+            if (cloudOpen) rebuildCloudRows();
+            if (settingsOpen) rebuildSettingsRows();
+            updateWelcomeVisibility();
+            Toast.makeText(this, "Switched to Cloud", Toast.LENGTH_SHORT).show();
+        } else {
+            if (settingsOpen || cloudOpen) Toast.makeText(this, "Already using Cloud", Toast.LENGTH_SHORT).show();
+        }
+    }
+
     long q1(String sql) {
         Cursor c = db.rawQuery(sql, null);
         try {
@@ -1408,7 +1513,7 @@ public class MainActivity extends Activity {
 
     // scope: 0 = songs (title/artist/album), 1 = artists, 2 = albums, 3 = folders (search matches that kind of name)
     String where(ArrayList<String> a, String artist, String album, String folder, String q, int scope) {
-        StringBuilder w = new StringBuilder("1=1");
+        StringBuilder w = new StringBuilder(srcCond());
         if (folder != null) {
             w.append(" AND folder=?");
             a.add(folder);
@@ -1452,7 +1557,7 @@ public class MainActivity extends Activity {
     String listSql(int m, int sort, ArrayList<String> a, String qa, String qb, String qf, String qq, long qPid) {
         String sql;
         if (m == 3 && qPid == FAV_PID) {
-            StringBuilder fw = new StringBuilder("fav=1");
+            StringBuilder fw = new StringBuilder("fav=1 AND " + srcCond());
             for (String t : qq.trim().split("\\s+")) {
                 if (t.isEmpty()) continue;
                 fw.append(" AND (title LIKE ? OR artist LIKE ? OR album LIKE ?)");
@@ -1465,7 +1570,7 @@ public class MainActivity extends Activity {
                     + "FROM songs WHERE " + fw + " ORDER BY " + SORT_SQL[2][sortIdx[2]];
         } else if (m == 3 && qPid > 0) {
             a.add(Long.toString(qPid));
-            StringBuilder pw = new StringBuilder("ps.pid=?");
+            StringBuilder pw = new StringBuilder("ps.pid=? AND " + srcCond("s"));
             for (String t : qq.trim().split("\\s+")) {
                 if (t.isEmpty()) continue;
                 pw.append(" AND (s.title LIKE ? OR s.artist LIKE ? OR s.album LIKE ?)");
@@ -1497,18 +1602,21 @@ public class MainActivity extends Activity {
                     "dur DESC, name COLLATE NOCASE"
             };
             String plOrder = plOuterSorts[Math.max(0, Math.min(plOuterSorts.length - 1, sort))];
+            String sc = srcCond();
+            String scs = srcCond("s");
+            String scs2 = srcCond("s2");
             sql = "SELECT _id,name,cnt,dur,cover FROM ("
                     + (showFav ? "SELECT " + FAV_PID + " AS _id,'Favourites' AS name,"
-                            + "(SELECT COUNT(*) FROM songs WHERE fav=1) AS cnt,"
-                            + "COALESCE((SELECT SUM(dur) FROM songs WHERE fav=1),0) AS dur,"
-                            + "(SELECT akey FROM songs WHERE fav=1 ORDER BY _id DESC LIMIT 1) AS cover,"
+                            + "(SELECT COUNT(*) FROM songs WHERE fav=1 AND " + sc + ") AS cnt,"
+                            + "COALESCE((SELECT SUM(dur) FROM songs WHERE fav=1 AND " + sc + "),0) AS dur,"
+                            + "(SELECT akey FROM songs WHERE fav=1 AND " + sc + " ORDER BY _id DESC LIMIT 1) AS cover,"
                             + "0 AS ord, 0 AS c_at UNION ALL " : "")
-                    + "SELECT p._id,p.name,COUNT(ps._id) cnt,COALESCE(SUM(s.dur),0) dur,"
+                    + "SELECT p._id,p.name,COUNT(s._id) cnt,COALESCE(SUM(s.dur),0) dur,"
                     + "(SELECT s2.akey FROM playlist_songs ps2 JOIN songs s2 ON s2.doc=ps2.doc "
-                    + "WHERE ps2.pid=p._id ORDER BY ps2.pos ASC, ps2._id ASC LIMIT 1) cover,"
+                    + "WHERE ps2.pid=p._id AND " + scs2 + " ORDER BY ps2.pos ASC, ps2._id ASC LIMIT 1) cover,"
                     + "1 AS ord, p.created_at AS c_at "
                     + "FROM playlists p LEFT JOIN playlist_songs ps ON ps.pid=p._id "
-                    + "LEFT JOIN songs s ON s.doc=ps.doc "
+                    + "LEFT JOIN songs s ON s.doc=ps.doc AND " + scs + " "
                     + "WHERE " + pw + " GROUP BY p._id"
                     + ") ORDER BY ord ASC, " + plOrder;
         } else {
@@ -1608,10 +1716,11 @@ public class MainActivity extends Activity {
             @Override
             public void run() {
                 try {
-                    long songs = q1("SELECT COUNT(*) FROM songs");
-                    long albums = q1("SELECT COUNT(DISTINCT akey) FROM songs");
-                    long artists = q1("SELECT COUNT(*) FROM (SELECT 1 FROM songs GROUP BY pa COLLATE NOCASE)");
-                    long totalDur = q1("SELECT COALESCE(SUM(dur),0) FROM songs");
+                    String sc = srcCond();
+                    long songs = q1("SELECT COUNT(*) FROM songs WHERE " + sc);
+                    long albums = q1("SELECT COUNT(DISTINCT akey) FROM songs WHERE " + sc);
+                    long artists = q1("SELECT COUNT(*) FROM (SELECT 1 FROM songs WHERE " + sc + " GROUP BY pa COLLATE NOCASE)");
+                    long totalDur = q1("SELECT COALESCE(SUM(dur),0) FROM songs WHERE " + sc);
                     final String t = nf.format(songs) + " songs \u00B7 " + nf.format(albums) + " albums \u00B7 "
                             + nf.format(artists) + " artists \u00B7 " + fmtTotal(totalDur);
                     runOnUiThread(new Runnable() {
@@ -1633,8 +1742,9 @@ public class MainActivity extends Activity {
             public void run() {
                 try {
                     StringBuilder sb = new StringBuilder();
+                    String sc = srcCond();
                     Cursor c = db.rawQuery("SELECT COUNT(*),COUNT(DISTINCT akey),SUM(dur),SUM(size),AVG(dur),"
-                            + "MIN(NULLIF(year,0)),MAX(year),SUM(CASE WHEN meta=0 THEN 1 ELSE 0 END) FROM songs", null);
+                            + "MIN(NULLIF(year,0)),MAX(year),SUM(CASE WHEN meta=0 THEN 1 ELSE 0 END) FROM songs WHERE " + sc, null);
                     long songs = 0, albums = 0;
                     try {
                         if (c.moveToFirst()) {
@@ -1642,7 +1752,7 @@ public class MainActivity extends Activity {
                             albums = c.getLong(1);
                             sb.append("Songs: ").append(nf.format(songs)).append('\n');
                             sb.append("Albums: ").append(nf.format(albums)).append('\n');
-                            long artists = q1("SELECT COUNT(*) FROM (SELECT 1 FROM songs GROUP BY pa COLLATE NOCASE)");
+                            long artists = q1("SELECT COUNT(*) FROM (SELECT 1 FROM songs WHERE " + sc + " GROUP BY pa COLLATE NOCASE)");
                             sb.append("Artists: ").append(nf.format(artists)).append('\n');
                             sb.append("Playlists: ").append(nf.format(q1("SELECT COUNT(*) FROM playlists"))).append('\n');
                             sb.append("Total time: ").append(fmtTotal(c.getLong(2))).append('\n');
@@ -1662,9 +1772,9 @@ public class MainActivity extends Activity {
                         c.close();
                     }
                     sb.append("Single-song albums: ")
-                            .append(nf.format(q1("SELECT COUNT(*) FROM (SELECT 1 FROM songs GROUP BY akey HAVING COUNT(*)=1)")))
+                            .append(nf.format(q1("SELECT COUNT(*) FROM (SELECT 1 FROM songs WHERE " + sc + " GROUP BY akey HAVING COUNT(*)=1)")))
                             .append('\n');
-                    Cursor uc = db.rawQuery("SELECT COUNT(*) FROM songs WHERE artist=?", new String[]{LibScanner.UNKNOWN});
+                    Cursor uc = db.rawQuery("SELECT COUNT(*) FROM songs WHERE " + sc + " AND artist=?", new String[]{LibScanner.UNKNOWN});
                     try {
                         if (uc.moveToFirst()) {
                             sb.append("Unknown artist songs: ").append(nf.format(uc.getLong(0))).append('\n');
@@ -1673,7 +1783,7 @@ public class MainActivity extends Activity {
                         uc.close();
                     }
                     sb.append("\nTop artists\n");
-                    c = db.rawQuery("SELECT pa,COUNT(*) n FROM songs GROUP BY pa COLLATE NOCASE ORDER BY n DESC LIMIT 5", null);
+                    c = db.rawQuery("SELECT pa,COUNT(*) n FROM songs WHERE " + sc + " GROUP BY pa COLLATE NOCASE ORDER BY n DESC LIMIT 5", null);
                     try {
                         while (c.moveToNext()) {
                             sb.append("  ").append(c.getString(0)).append(" \u2013 ").append(c.getLong(1)).append('\n');
@@ -1682,7 +1792,7 @@ public class MainActivity extends Activity {
                         c.close();
                     }
                     sb.append("\nBiggest albums\n");
-                    c = db.rawQuery("SELECT album,aartist,COUNT(*) n FROM songs GROUP BY akey ORDER BY n DESC LIMIT 5", null);
+                    c = db.rawQuery("SELECT album,aartist,COUNT(*) n FROM songs WHERE " + sc + " GROUP BY akey ORDER BY n DESC LIMIT 5", null);
                     try {
                         while (c.moveToNext()) {
                             sb.append("  ").append(c.getString(0)).append(" (").append(c.getString(1)).append(") \u2013 ")
@@ -1692,7 +1802,7 @@ public class MainActivity extends Activity {
                         c.close();
                     }
                     sb.append("\nFormats\n");
-                    c = db.rawQuery("SELECT ext,COUNT(*) n FROM songs GROUP BY ext ORDER BY n DESC LIMIT 8", null);
+                    c = db.rawQuery("SELECT ext,COUNT(*) n FROM songs WHERE " + sc + " GROUP BY ext ORDER BY n DESC LIMIT 8", null);
                     try {
                         while (c.moveToNext()) {
                             sb.append("  ").append(c.getString(0)).append(" \u2013 ").append(c.getLong(1)).append('\n');
@@ -1911,7 +2021,7 @@ public class MainActivity extends Activity {
                 final ArrayList<Player.Track> out;
                 if (pid == FAV_PID) {
                     out = new ArrayList<>();
-                    Cursor c = db.rawQuery("SELECT doc,title,artist,album,akey,dur,lrc_doc FROM songs WHERE fav=1 ORDER BY " + favOrder, null);
+                    Cursor c = db.rawQuery("SELECT doc,title,artist,album,akey,dur,lrc_doc FROM songs WHERE fav=1 AND " + srcCond() + " ORDER BY " + favOrder, null);
                     try {
                         while (c.moveToNext()) {
                             Player.Track t = trackFromCursor(c, 0, 1, 2, 3, 4, 5, 6);
@@ -2450,7 +2560,8 @@ public class MainActivity extends Activity {
     void syncActionStates(Player.Track t) {
         syncFavButtons(t);
         if (pLyricsBtn != null) {
-            pLyricsBtn.setColor(playerPage == PAGE_LYRICS ? ACC : IconView.ICON);
+            pLyricsBtn.setColor(BatterySaver.noLyrics() ? ThemeUi.withAlpha(IconView.ICON, 0x55)
+                    : (playerPage == PAGE_LYRICS ? ACC : IconView.ICON));
         }
         if (pEqBtn != null) {
             pEqBtn.setColor(EqController.isEnabled(this) ? ACC : IconView.ICON);
@@ -2462,7 +2573,7 @@ public class MainActivity extends Activity {
     }
 
     void ensureLyricsLoaded(final Player.Track t) {
-        if (t == null) {
+        if (t == null || BatterySaver.noLyrics()) {
             lyricsLoadedUri = null;
             curLyrics = Lyrics.Result.EMPTY;
             if (lyricsView != null) lyricsView.setLyrics(Lyrics.Result.EMPTY);
@@ -2609,7 +2720,8 @@ public class MainActivity extends Activity {
     void updateKeepScreenOn() {
         Window w = getWindow();
         if (w == null) return;
-        boolean keep = started && queueOpen && playerPage == PAGE_LYRICS && !Player.paused && keepLyricsAwake;
+        boolean keep = started && queueOpen && playerPage == PAGE_LYRICS && !Player.paused
+                && keepLyricsAwake && !BatterySaver.noBlurAwake() && !BatterySaver.noLyrics();
         if (keep) w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else w.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
@@ -2629,7 +2741,7 @@ public class MainActivity extends Activity {
                     pSeek.setValue(f);
                     updateTimeLabels(p, d);
                 }
-                if (lyricsView != null && playerPage == PAGE_LYRICS) {
+                if (lyricsView != null && playerPage == PAGE_LYRICS && !BatterySaver.noLyrics()) {
                     lyricsView.updatePlayback(p, !Player.paused);
                 }
                 if (sleepBadgeTv != null) {
@@ -2637,7 +2749,7 @@ public class MainActivity extends Activity {
                     if (st != null) sleepBadgeTv.setText(st);
                 }
             }
-            h.postDelayed(this, queueOpen && playerPage == PAGE_LYRICS && !Player.paused ? 150L : 400L);
+            h.postDelayed(this, queueOpen && playerPage == PAGE_LYRICS && !Player.paused && !BatterySaver.noLyrics() ? 150L : 400L);
         }
     };
 
@@ -2652,6 +2764,10 @@ public class MainActivity extends Activity {
     }
 
     void setPlayerPage(int page) {
+        if (page == PAGE_LYRICS && BatterySaver.noLyrics()) {
+            Toast.makeText(this, "Lyrics disabled in Battery saver", Toast.LENGTH_SHORT).show();
+            return;
+        }
         if (page != PAGE_QUEUE) {
             setQueueSearch(false);
             if (qSelecting) exitQueueSelection();
@@ -2731,9 +2847,10 @@ public class MainActivity extends Activity {
         if (pQueueBtn != null) pQueueBtn.setColor(playerPage == PAGE_QUEUE ? ACC : IconView.ICON);
         updateDockColors();
         if (pLyricsBtn != null) {
-            pLyricsBtn.setColor(playerPage == PAGE_LYRICS ? ACC : IconView.ICON);
+            pLyricsBtn.setColor(BatterySaver.noLyrics() ? ThemeUi.withAlpha(IconView.ICON, 0x55)
+                    : (playerPage == PAGE_LYRICS ? ACC : IconView.ICON));
         }
-        if (playerPage == PAGE_LYRICS && lyricsView != null) {
+        if (playerPage == PAGE_LYRICS && lyricsView != null && !BatterySaver.noLyrics()) {
             lyricsView.updatePlayback(Player.position(), !Player.paused);
         }
         updateKeepScreenOn();
@@ -2796,6 +2913,7 @@ public class MainActivity extends Activity {
     // or the current library tab (songs / albums / artists / folders / playlists).
     void onSearchFab() {
         if (historyOpen) return;
+        if (!cloudOpen && !settingsOpen && welcomeView != null && welcomeView.getVisibility() == View.VISIBLE) return;
         if (cloudOpen) {
             setCloudSearch(!cloudSearchVisible());
             return;
@@ -2976,6 +3094,9 @@ public class MainActivity extends Activity {
 
     void openQueue(int initialPage) {
         hideKeyboardAndClearFocus();
+        if (queueOpen && playerPage == PAGE_LYRICS && BatterySaver.noLyrics()) {
+            playerPage = PAGE_NOW;
+        }
         queueOpen = true;
         playerPage = initialPage;
         applyPlayerBodyHeight();
@@ -3566,7 +3687,7 @@ public class MainActivity extends Activity {
         qHeadFrame.addView(strip, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         lyricsView = new LyricsView(this);
-        lyricsView.setBlurEnabled(lyricsBlurEnabled);
+        lyricsView.setBlurEnabled(lyricsBlurEnabled && !BatterySaver.noBlurAwake());
         lyricsView.setTint(LYTINT);
         lyricsView.setSeekListener(new LyricsView.SeekListener() {
             @Override
@@ -3637,6 +3758,10 @@ public class MainActivity extends Activity {
         ctr.setPadding(0, dp(4), 0, dp(4));
 
         pLyricsBtn = ctl("Lyrics", IconView.LYRICS, 0.95f, v -> {
+            if (BatterySaver.noLyrics()) {
+                Toast.makeText(MainActivity.this, "Lyrics disabled in Battery saver", Toast.LENGTH_SHORT).show();
+                return;
+            }
             if (playerPage == PAGE_LYRICS) setPlayerPage(PAGE_NOW);
             else setPlayerPage(PAGE_LYRICS);
         });
@@ -4446,11 +4571,12 @@ public class MainActivity extends Activity {
         }
         if (qTab != null) qTab.setColor(want == POS_QUEUE ? ACC : DIM);
         if (plTab != null) plTab.setColor(want == POS_PLAYER ? ACC : DIM);
+        if (settingsTab != null) settingsTab.setColor(settingsOpen ? ACC : DIM);
     }
 
     // The one bottom dock, pinned in the outer frame above both pages (library and player), so it never moves
-    // while the pages slide: Queue | Player | Folders | Songs | Albums | Artists | Playlists | Search
-    // (swipe order follows this exact order, see DOCK_ORDER)
+    // while the pages slide: Queue | Player | Folders | Songs | Albums | Artists | Playlists | Settings | Search
+    // (swipe order follows DOCK_ORDER)
     LinearLayout buildDock() {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -4507,6 +4633,10 @@ public class MainActivity extends Activity {
             }
             row.addView(t, new LinearLayout.LayoutParams(0, dp(48), 1));
         }
+        settingsTab = new IconView(this, "Settings", IconView.SETTINGS);
+        settingsTab.setColor(settingsOpen ? ACC : DIM);
+        settingsTab.setOnClickListener(v -> openSettings());
+        row.addView(settingsTab, new LinearLayout.LayoutParams(0, dp(48), 1));
         // empty slot at the end of the bar: the always-visible search button floats over it
         row.addView(new View(this), new LinearLayout.LayoutParams(dp(56), dp(48)));
         row.setPadding(0, 0, 0, dp(4));
@@ -4856,6 +4986,7 @@ public class MainActivity extends Activity {
         dockBar = buildDock();
         frame.addView(dockBar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
         updateDockColors();
+        frame.addView(buildWelcome(), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         frame.addView(buildHistory(), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         frame.addView(buildSettings(), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         frame.addView(buildCloudDashboard(), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -4884,17 +5015,16 @@ public class MainActivity extends Activity {
         if (t == null) {
             // nothing playing: only the entries that don't need a song
             ThemeUi.dialog(this)
-                    .setItems(new String[]{"Equalizer", "Settings"}, new DialogInterface.OnClickListener() {
+                    .setItems(new String[]{"Equalizer"}, new DialogInterface.OnClickListener() {
                         @Override
                         public void onClick(DialogInterface d, int which) {
-                            if (which == 0) EqController.showDialog(MainActivity.this, () -> syncActionStates(Player.cur()));
-                            else openSettings();
+                            EqController.showDialog(MainActivity.this, () -> syncActionStates(Player.cur()));
                         }
                     })
                     .show();
             return;
         }
-        String[] items = new String[]{"Embed lyrics", "Song info", "Equalizer", "Settings"};
+        String[] items = new String[]{"Embed lyrics", "Song info", "Equalizer"};
         ThemeUi.dialog(this)
                 .setTitle(t.title)
                 .setItems(items, new DialogInterface.OnClickListener() {
@@ -4902,8 +5032,7 @@ public class MainActivity extends Activity {
                     public void onClick(DialogInterface d, int which) {
                         if (which == 0) showEmbedLyricsOptions();
                         else if (which == 1) showCurrentTrackInfo();
-                        else if (which == 2) EqController.showDialog(MainActivity.this, () -> syncActionStates(Player.cur()));
-                        else openSettings();
+                        else EqController.showDialog(MainActivity.this, () -> syncActionStates(Player.cur()));
                     }
                 })
                 .show();
@@ -5124,6 +5253,75 @@ public class MainActivity extends Activity {
                 });
             }
         });
+    }
+
+    LinearLayout buildWelcome() {
+        welcomeView = new LinearLayout(this);
+        welcomeView.setOrientation(LinearLayout.VERTICAL);
+        welcomeView.setGravity(Gravity.CENTER);
+        welcomeView.setBackgroundColor(BG);
+        welcomeView.setClickable(true);
+        welcomeView.setVisibility(View.GONE);
+        welcomeView.setPadding(dp(28), dp(24), dp(28), dp(24));
+
+        FrameLayout ring = new FrameLayout(this);
+        GradientDrawable ringBg = new GradientDrawable();
+        ringBg.setShape(GradientDrawable.OVAL);
+        ringBg.setColor(0);
+        ringBg.setStroke(dp(1), LINE);
+        ring.setBackground(ringBg);
+        ImageView wave = new ImageView(this);
+        wave.setImageResource(R.drawable.ic_launcher_foreground);
+        wave.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        FrameLayout.LayoutParams wlp = new FrameLayout.LayoutParams(dp(72), dp(72), Gravity.CENTER);
+        ring.addView(wave, wlp);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(dp(84), dp(84));
+        rlp.bottomMargin = dp(14);
+        welcomeView.addView(ring, rlp);
+
+        TextView appTitle = tv(26, FG, true);
+        appTitle.setText("juni");
+        appTitle.setLetterSpacing(0.06f);
+        appTitle.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.bottomMargin = dp(28);
+        welcomeView.addView(appTitle, tlp);
+
+        welcomeView.addView(welcomeOptionCard("Local", "Choose a music folder on this phone", v -> pickFolder()));
+        welcomeView.addView(welcomeOptionCard("Cloud", "Connect B2, Tigris, Drive, R2 & more", v -> openCloudDashboard()));
+        welcomeView.addView(welcomeOptionCard("Import backup", "Restore from an encrypted .junibak file", v -> requestImportFull()));
+        return welcomeView;
+    }
+
+    LinearLayout welcomeOptionCard(String title, String sub, View.OnClickListener onClick) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        card.setPadding(dp(18), dp(14), dp(18), dp(14));
+        card.setBackground(ThemeUi.roundBg(this, CARD, 12, LINE, 1));
+        TextView t = tv(15, FG, true);
+        t.setText(title);
+        card.addView(t);
+        TextView s = tv(12, DIM, false);
+        s.setText(sub);
+        s.setPadding(0, dp(2), 0, 0);
+        card.addView(s);
+        card.setOnClickListener(onClick);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(10);
+        card.setLayoutParams(lp);
+        return card;
+    }
+
+    void updateWelcomeVisibility() {
+        if (welcomeView == null) return;
+        boolean need = tree == null && CloudSource.accounts(this).isEmpty();
+        welcomeView.setVisibility(need ? View.VISIBLE : View.GONE);
+        if (searchFab != null) {
+            boolean showFab = !historyOpen && (cloudOpen || settingsOpen
+                    || (!need && !(queueOpen && playerPage == PAGE_LYRICS && !lyShown)));
+            searchFab.setVisibility(showFab ? View.VISIBLE : View.GONE);
+        }
     }
 
     // ------------------------------------------------------------------ Settings Screen (Folder, Lyrics, Last.fm)
@@ -5406,6 +5604,8 @@ public class MainActivity extends Activity {
         setSettingsSearch(false);
         settingsOpen = false;
         settingsView.setVisibility(View.GONE);
+        updateDockColors();
+        updateWelcomeVisibility();
         updateBack();
     }
 
@@ -5496,11 +5696,6 @@ public class MainActivity extends Activity {
     private void afterFullRestore(boolean wasCloud, String msg) {
         Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
         Player.reloadAfterRestore(this);
-        if (CloudSource.cloudMode(this)) {
-            if (!wasCloud) db.delete("songs", null, null);
-        } else if (wasCloud) {
-            db.delete("songs", null, null);
-        }
         prefs.edit().putBoolean("reopenSettings", true).commit();
         recreate();
     }
@@ -5731,14 +5926,14 @@ public class MainActivity extends Activity {
         cloudProv = null;
         cloudView.setVisibility(View.GONE);
         if (searchFab != null) {
-            boolean showFab = settingsOpen || !(queueOpen && playerPage == PAGE_LYRICS && !lyShown);
-            searchFab.setVisibility(showFab && !historyOpen ? View.VISIBLE : View.GONE);
+            updateWelcomeVisibility();
         }
         if (CloudSource.cloudMode(this) && !cloudOnBefore.equals(cloudOnState())) {
             cloudConnected(-1, false);
         } else if (settingsOpen) {
             rebuildSettingsRows();
         }
+        updateWelcomeVisibility();
         updateBack();
     }
 
@@ -5851,23 +6046,7 @@ public class MainActivity extends Activity {
         localCard.addView(localRow);
         localCard.setOnClickListener(v -> {
             if (localUri != null && isCloud) {
-                CloudSource.setLocal(MainActivity.this);
-                tree = localUri;
-                fArtist = null;
-                fAlbum = null;
-                fAlbumName = null;
-                fFolder = null;
-                fPlaylistId = -1;
-                fPlaylistName = null;
-                navStack.clear();
-                pendPos = 0;
-                pendOff = 0;
-                refreshUi();
-                LibScanner.start(MainActivity.this, tree, db, true);
-                startTick();
-                rebuildCloudRows();
-                if (settingsOpen) rebuildSettingsRows();
-                Toast.makeText(MainActivity.this, "Switched to local folder", Toast.LENGTH_SHORT).show();
+                switchToLocal();
             } else {
                 pickFolder();
             }
@@ -5901,10 +6080,7 @@ public class MainActivity extends Activity {
             if (accts.isEmpty()) {
                 CloudUi.chooseProvider(MainActivity.this);
             } else if (!isCloud) {
-                CloudSource.activate(MainActivity.this);
-                cloudOnBefore = cloudOnState();
-                cloudConnected(-1, true);
-                rebuildCloudRows();
+                switchToCloud();
             }
         });
         cloudContent.addView(cloudCard);
@@ -6395,15 +6571,180 @@ public class MainActivity extends Activity {
         });
     }
 
+    LinearLayout sourceSwitcherRow() {
+        boolean isCloud = CloudSource.cloudMode(this);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.HORIZONTAL);
+        box.setPadding(dp(4), dp(4), dp(4), dp(4));
+        box.setBackground(ThemeUi.roundBg(this, CARD, 12, LINE, 1));
+        box.setTag(new String[]{"Music source Local Cloud", "Switch between Local folder and Cloud library"});
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(10);
+        box.setLayoutParams(lp);
+
+        TextView localPill = tv(14, !isCloud ? ACC : DIM, !isCloud);
+        localPill.setText("Local");
+        localPill.setGravity(Gravity.CENTER);
+        localPill.setPadding(dp(8), dp(10), dp(8), dp(10));
+        localPill.setBackground(!isCloud ? ThemeUi.roundBg(this, SEL, 9, ACC, 1) : null);
+        localPill.setOnClickListener(v -> switchToLocal());
+
+        TextView cloudPill = tv(14, isCloud ? ACC : DIM, isCloud);
+        cloudPill.setText("Cloud");
+        cloudPill.setGravity(Gravity.CENTER);
+        cloudPill.setPadding(dp(8), dp(10), dp(8), dp(10));
+        cloudPill.setBackground(isCloud ? ThemeUi.roundBg(this, SEL, 9, ACC, 1) : null);
+        cloudPill.setOnClickListener(v -> switchToCloud());
+
+        box.addView(localPill, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        box.addView(cloudPill, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        return box;
+    }
+
+    LinearLayout batterySaverSubRow(String title, String sub, boolean checked, BoolConsumer onToggle) {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(dp(4), dp(8), 0, dp(8));
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        TextView t = tv(13, FG, false);
+        t.setText(title);
+        col.addView(t);
+        TextView s = tv(11, DIM, false);
+        s.setText(sub);
+        s.setPadding(0, dp(1), 0, 0);
+        col.addView(s);
+        r.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        final Switch sw = new Switch(this);
+        sw.setChecked(checked);
+        ThemeUi.styleSwitch(sw);
+        sw.setOnCheckedChangeListener((b, isChecked) -> onToggle.accept(isChecked));
+        r.addView(sw);
+        r.setOnClickListener(v -> sw.setChecked(!sw.isChecked()));
+        return r;
+    }
+
+    LinearLayout batterySaverCard() {
+        LinearLayout card = settingsCard();
+        card.setTag(new String[]{"Battery saver", "AMOLED black lyrics artwork blur awake equalizer DSP cloud auto-sync"});
+
+        LinearLayout hdr = new LinearLayout(this);
+        hdr.setOrientation(LinearLayout.HORIZONTAL);
+        hdr.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        TextView t = tv(15, FG, BatterySaver.enabled);
+        t.setText("Battery saver");
+        col.addView(t);
+        TextView s = tv(12, BatterySaver.enabled ? ACC : DIM, false);
+        s.setText(BatterySaver.enabled
+                ? "On \u00b7 Pure AMOLED forced (tap to " + (batterySaverExpanded ? "hide" : "show") + " options)"
+                : "Off \u00b7 Tap to expand sub-options");
+        s.setPadding(0, dp(2), 0, 0);
+        col.addView(s);
+        hdr.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+
+        TextView chev = tv(12, DIM, true);
+        chev.setText(batterySaverExpanded ? "\u25B2" : "\u25BC");
+        chev.setPadding(dp(8), dp(6), dp(8), dp(6));
+        hdr.addView(chev);
+
+        final Switch master = new Switch(this);
+        master.setChecked(BatterySaver.enabled);
+        ThemeUi.styleSwitch(master);
+        master.setOnCheckedChangeListener((b, isChecked) -> {
+            if (isChecked == BatterySaver.enabled) return;
+            BatterySaver.setEnabled(MainActivity.this, isChecked);
+            batterySaverExpanded = isChecked;
+            prefs.edit().putBoolean("reopenSettings", true).putBoolean("bsExpanded", isChecked).apply();
+            EqController.reapply();
+            PlayerService.refreshNotifIfRunning();
+            MediaWidgetProvider.syncState(MainActivity.this);
+            recreate();
+        });
+        hdr.addView(master);
+        hdr.setOnClickListener(v -> {
+            batterySaverExpanded = !batterySaverExpanded;
+            prefs.edit().putBoolean("bsExpanded", batterySaverExpanded).apply();
+            rebuildSettingsRows();
+        });
+        card.addView(hdr);
+
+        if (batterySaverExpanded) {
+            View div = new View(this);
+            div.setBackgroundColor(LINE);
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+            dlp.topMargin = dp(10);
+            dlp.bottomMargin = dp(4);
+            card.addView(div, dlp);
+
+            card.addView(batterySaverSubRow("Disable lyrics & ticker",
+                    "Hide lyrics page and stop lyric updates",
+                    BatterySaver.disableLyrics, on -> {
+                        BatterySaver.setDisableLyrics(MainActivity.this, on);
+                        if (BatterySaver.noLyrics() && playerPage == PAGE_LYRICS) setPlayerPage(PAGE_NOW);
+                        ensureLyricsLoaded(Player.cur());
+                        syncActionStates(Player.cur());
+                    }));
+            card.addView(batterySaverSubRow("Black artwork everywhere",
+                    "Pure black art in player, lists, notification & widget",
+                    BatterySaver.blackArtwork, on -> {
+                        BatterySaver.setBlackArtwork(MainActivity.this, on);
+                        heroArtKey = null;
+                        if (pArt != null) {
+                            Player.Track cur = Player.cur();
+                            if (cur != null) ArtCache.loadHero(MainActivity.this, pArt, cur.uri, cur.akey);
+                            else if (on) pArt.setImageBitmap(ArtCache.blackBitmap());
+                            else pArt.setImageDrawable(null);
+                        }
+                        if (pStripArt != null) {
+                            Player.Track cur = Player.cur();
+                            if (cur != null) ArtCache.load(pStripArt, cur.akey);
+                            else if (on) pStripArt.setImageBitmap(ArtCache.blackBitmap());
+                            else pStripArt.setImageDrawable(null);
+                        }
+                        if (adapter != null) adapter.notifyDataSetChanged();
+                        if (qAdapter != null) qAdapter.notifyDataSetChanged();
+                        PlayerService.refreshNotifIfRunning();
+                        MediaWidgetProvider.syncState(MainActivity.this);
+                    }));
+            card.addView(batterySaverSubRow("Disable blur & keep-awake",
+                    "Turn off lyric blur filter and screen-on lock",
+                    BatterySaver.disableBlurAwake, on -> {
+                        BatterySaver.setDisableBlurAwake(MainActivity.this, on);
+                        if (lyricsView != null) {
+                            lyricsView.setBlurEnabled(lyricsBlurEnabled && !BatterySaver.noBlurAwake());
+                        }
+                        updateKeepScreenOn();
+                    }));
+            card.addView(batterySaverSubRow("Disable EQ & loudness DSP",
+                    "Bypass equalizer, bass boost and ReplayGain",
+                    BatterySaver.disableDsp, on -> {
+                        BatterySaver.setDisableDsp(MainActivity.this, on);
+                        EqController.reapply();
+                        syncActionStates(Player.cur());
+                    }));
+            card.addView(batterySaverSubRow("Pause cloud auto-sync",
+                    "Stop automatic background cloud library refreshes",
+                    BatterySaver.pauseCloudSync, on -> BatterySaver.setPauseCloudSync(MainActivity.this, on)));
+        }
+        return card;
+    }
+
     void rebuildSettingsRows() {
         if (settingsContent == null) return;
         settingsContent.removeAllViews();
+
+        // ---- Active Source Switcher ----
+        settingsContent.addView(sourceSwitcherRow());
 
         // ---- Appearance ----
         settingsContent.addView(settingsHeader("APPEARANCE"));
         settingsContent.addView(themeRow());
         settingsContent.addView(settingsSwitchRow("Pure AMOLED background",
-                "Use true #000000 black background with any theme",
+                BatterySaver.enabled ? "Temporarily forced ON by Battery saver" : "Use true #000000 black background with any theme",
                 amoledBg, checked -> {
                     if (checked == amoledBg) return;
                     amoledBg = checked;
@@ -6411,6 +6752,7 @@ public class MainActivity extends Activity {
                     recreate();
                 }));
         settingsContent.addView(accentRow());
+        settingsContent.addView(batterySaverCard());
 
         // ---- Library section ----
         settingsContent.addView(settingsHeader("LIBRARY"));
@@ -6430,7 +6772,7 @@ public class MainActivity extends Activity {
                 lyricsBlurEnabled, checked -> {
                     lyricsBlurEnabled = checked;
                     prefs.edit().putBoolean("lyricsBlur", checked).apply();
-                    if (lyricsView != null) lyricsView.setBlurEnabled(checked);
+                    if (lyricsView != null) lyricsView.setBlurEnabled(checked && !BatterySaver.noBlurAwake());
                 }));
         settingsContent.addView(settingsSwitchRow("Keep screen awake on lyrics",
                 "Prevent screen sleep while lyrics are playing",
